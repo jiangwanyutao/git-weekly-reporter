@@ -16,7 +16,7 @@ import {
   PaperclipIcon,
   VideoIcon,
   XIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 
@@ -209,6 +209,7 @@ export const AttachmentPreview = ({
   const { data, mediaCategory, variant } = useAttachmentContext();
 
   const iconSize = variant === "inline" ? "size-3" : "size-4";
+  const iconSizePx = variant === "inline" ? 12 : 16;
 
   const renderImage = (
     url: string,
@@ -234,7 +235,7 @@ export const AttachmentPreview = ({
     );
 
   const renderIcon = (Icon: typeof ImageIcon) => (
-    <Icon className={cn(iconSize, "text-muted-foreground")} />
+    <Icon size={iconSizePx} className={cn(iconSize, "text-muted-foreground")} />
   );
 
   const renderContent = () => {
@@ -336,14 +337,14 @@ export const AttachmentRemove = ({
           "bg-background/80 backdrop-blur-sm",
           "opacity-0 transition-opacity group-hover:opacity-100",
           "hover:bg-background",
-          "[&>svg]:size-3",
+          "[&_svg]:size-3",
         ],
         variant === "inline" && [
           "size-5 rounded p-0",
           "opacity-0 transition-opacity group-hover:opacity-100",
-          "[&>svg]:size-2.5",
+          "[&_svg]:size-2.5",
         ],
-        variant === "list" && ["size-8 shrink-0 rounded p-0", "[&>svg]:size-4"],
+        variant === "list" && ["size-8 shrink-0 rounded p-0", "[&_svg]:size-4"],
         className
       )}
       onClick={(e) => {
@@ -354,7 +355,7 @@ export const AttachmentRemove = ({
       variant="ghost"
       {...props}
     >
-      {children ?? <XIcon />}
+      {children ?? <XIcon size={variant === "inline" ? 10 : variant === "grid" ? 12 : 16} />}
       <span className="sr-only">{label}</span>
     </Button>
   );

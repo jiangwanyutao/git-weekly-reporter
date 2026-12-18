@@ -10,6 +10,20 @@ export function getActiveProvider(settings: AppSettings): ModelProvider | undefi
   return list.find((p) => p.id === settings.activeProviderId) ?? list[0];
 }
 
+// 拼接发给大模型的周报用户提示词（应用内生成与 MCP build_report_prompt 共用，确保逐字一致）
+export function buildReportUserPrompt(
+  promptTemplate: string,
+  commits: string,
+  projectContext: string,
+): string {
+  return `${promptTemplate.replace("{{commits}}", () => commits)}
+
+# 项目背景信息（仅供你理解项目用途，不要把这些背景本身写进周报）
+以下是各相关项目的自动分析结果（来自 README、package.json 等）。每段以「## 项目 [项目名]」开头，其中的项目名与上方提交记录中每条前的 [项目名] 前缀一一对应，请据此把提交准确归类到对应项目，并在周报中沿用该项目名：
+${projectContext}
+`;
+}
+
 // 流式生成的护栏：模型在长输入下会退化成无限重复，这些上限用来兜底
 const STREAM_IDLE_MS = 90_000;        // 超过这么久没有新数据判定为卡死
 const MAX_CONTENT_CHARS = 30_000;     // 正文硬上限
@@ -55,6 +69,11 @@ async function buildProviderError(
     await response.body?.cancel().catch(() => {});
     const url = new URL(endpoint);
     return new Error(`${providerName} 请求失败 (HTTP 405)：当前地址不接受 POST。请检查接口协议与地址模式，订阅网页不能用作 API 地址。实际请求：POST ${url.origin}${url.pathname}`);
+  }
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => {});
+    const url = new URL(endpoint);
+    return new Error(`${providerName} 请求失败 (HTTP 404)：接口地址不存在。填的是 Base URL 时，请把地址模式改为「Base URL（自动拼接）」。实际请求：POST ${url.origin}${url.pathname}`);
   }
   let serverMessage = '';
 
@@ -116,7 +135,7 @@ export async function testModelConnection(settings: AppSettings): Promise<{
   validateProvider(provider);
   const response = await requestModel(
     buildEndpoint(provider), apiKey,
-    applyCustomBody(provider, buildRequestBody(protocol, model, "Reply with exactly OK", false)),
+    applyCustomBody(provider, buildRequestBody(protocol, model, "Reply with exactly OK", false, undefined, provider.disableThinking)),
     undefined, buildProviderHeaders(provider, crypto.randomUUID()), 'POST', activeProxy(settings),
   );
 
@@ -128,83 +147,57 @@ export async function testModelConnection(settings: AppSettings): Promise<{
   return { providerName: name, model };
 }
 
-export async function generateWeeklyReport(
+// 通用流式文本生成（支持全部 6 种协议，复用同一套 SSE 解析、思考流与防打转护栏）
+export async function streamModelText(
   settings: AppSettings,
-  promptTemplate: string,
-  commits: string,
-  projectContext: string,
-  onStream?: (chunk: string) => void,
-  onReasoning?: (chunk: string) => void,
-  signal?: AbortSignal,
-  sessionId = crypto.randomUUID(),
-): Promise<string> {
+  userPrompt: string,
+  options?: {
+    maxTokens?: number;
+    onStream?: (chunk: string) => void;
+    onReasoning?: (chunk: string) => void;
+    signal?: AbortSignal;
+    sessionId?: string;
+    mockResponse?: string;
+  },
+): Promise<{ content: string; reasoning: string }> {
   const provider = getActiveProvider(settings);
   if (!provider) {
     throw new Error("未配置任何模型提供商，请先在设置页添加");
   }
   const { apiKey, model, protocol } = provider;
+  const sessionId = options?.sessionId ?? crypto.randomUUID();
+  const signal = options?.signal;
+  const onStream = options?.onStream;
+  const onReasoning = options?.onReasoning;
 
-  // Mock Mode
   if (apiKey === "MOCK") {
-    const mockReasoning = "正在分析 Git 提交记录...\n检测到 React 前端项目结构...\n正在归纳工作重点...\n";
-    let currentReasoning = "";
-
-    // Simulate reasoning first
-    for (const char of mockReasoning.split("")) {
-         if (signal?.aborted) return "";
-         await new Promise(resolve => setTimeout(resolve, 30));
-         currentReasoning += char;
-         if (onReasoning) onReasoning(currentReasoning);
-    }
-
-    const mockContent = `
-# 本周工作周报 (Mock)
-
-## 1. 本周工作重点
-- 完成了 Git Weekly Reporter 的核心功能开发。
-- 集成了 AI 模型用于自动生成周报。
-
-## 2. 详细工作内容
-- **前端开发**:
-  - 实现了 Dashboard 页面，支持 Git 提交记录的展示。
-  - 实现了 Settings 页面，支持 API Key 和 Prompt 配置。
-- **后端开发**:
-  - 使用 Rust 实现了 Git Log 的获取。
-
-## 3. 下周计划
-- 优化 UI/UX 体验。
-- 添加更多自定义配置项。
-`.trim();
-    // ... existing mock content logic ...
-
+    const mockText = options?.mockResponse ?? '';
     let current = "";
-    const chars = mockContent.split("");
-    for (const char of chars) {
+    for (const char of mockText.split("")) {
       if (signal?.aborted) {
-        console.log('Mock Generation aborted');
-        return current;
+        return { content: current, reasoning: "" };
       }
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 10));
       current += char;
-      if (onStream) onStream(current);
+      onStream?.(current);
     }
-    return mockContent;
+    return { content: mockText, reasoning: "" };
   }
 
   validateProvider(provider);
-  const userPrompt = `${promptTemplate.replace("{{commits}}", () => commits)}
-
-# 项目背景信息（仅供你理解项目用途，不要把这些背景本身写进周报）
-以下是各相关项目的自动分析结果（来自 README、package.json 等）。每段以「## 项目 [项目名]」开头，其中的项目名与上方提交记录中每条前的 [项目名] 前缀一一对应，请据此把提交准确归类到对应项目，并在周报中沿用该项目名：
-${projectContext}
-`;
 
   try {
     const response = await requestModel(
-      buildEndpoint(provider, true), apiKey,
-      applyCustomBody(provider, buildRequestBody(protocol, model, userPrompt, true)), signal,
-      buildProviderHeaders(provider, sessionId), 'POST', activeProxy(settings),
+      buildEndpoint(provider, true),
+      apiKey,
+      applyCustomBody(
+        provider,
+        buildRequestBody(protocol, model, userPrompt, true, options?.maxTokens, provider.disableThinking),
+      ),
+      signal,
+      buildProviderHeaders(provider, sessionId),
+      'POST',
+      activeProxy(settings),
     );
 
     if (!response.ok) {
@@ -257,14 +250,13 @@ ${projectContext}
       }
     } catch (error: any) {
       if (error.name === 'AbortError') {
-        console.log('Generation aborted');
-        return fullContent; // Return what we have so far
+        throw error;
       }
       if (error.message === 'STREAM_IDLE') {
         await reader.cancel().catch(() => {});
-        if (fullContent.trim()) return fullContent;
+        if (fullContent.trim()) return { content: fullContent, reasoning: fullReasoning };
         throw new Error(
-          `${provider.name} 超过 ${STREAM_IDLE_MS / 1000} 秒没有返回新内容，已中断。请减少本次勾选的提交数量后重试`
+          `${provider.name} 超过 ${STREAM_IDLE_MS / 1000} 秒没有返回新内容，已中断。请减少本次内容长度后重试`,
         );
       }
       throw error;
@@ -275,11 +267,10 @@ ${projectContext}
 
     if (loopGuard) {
       console.warn('Stream stopped by loop guard:', loopGuard);
-      // 正文已经出来一部分就照常返回，用户至少拿到可用结果
-      if (fullContent.trim()) return fullContent;
+      if (fullContent.trim()) return { content: fullContent, reasoning: fullReasoning };
       throw new Error(
         `${provider.name} 陷入重复生成（思考过程已达 ${fullReasoning.length} 字仍未产出正文），已自动中断。` +
-        `建议减少本次勾选的提交数量，或在设置页更换模型`
+        `建议减少输入长度，或在设置页更换模型`,
       );
     }
 
@@ -292,12 +283,88 @@ ${projectContext}
       throw Object.assign(new Error(`${provider.name} 响应中途结束，请重新生成`), { partialContent: fullContent });
     }
 
-    return fullContent;
+    return { content: fullContent, reasoning: fullReasoning };
   } catch (error: any) {
     if (error.name === 'AbortError') {
       throw error;
     }
-    console.error("GLM API Error:", error);
+    console.error("Model Stream Error:", error);
+    throw error;
+  }
+}
+
+export async function generateWeeklyReport(
+  settings: AppSettings,
+  promptTemplate: string,
+  commits: string,
+  projectContext: string,
+  onStream?: (chunk: string) => void,
+  onReasoning?: (chunk: string) => void,
+  signal?: AbortSignal,
+  sessionId = crypto.randomUUID(),
+): Promise<string> {
+  const provider = getActiveProvider(settings);
+  if (!provider) {
+    throw new Error("未配置任何模型提供商，请先在设置页添加");
+  }
+
+  // Mock Mode
+  if (provider.apiKey === "MOCK") {
+    const mockReasoning = "正在分析 Git 提交记录...\n检测到 React 前端项目结构...\n正在归纳工作重点...\n";
+    let currentReasoning = "";
+
+    for (const char of mockReasoning.split("")) {
+      if (signal?.aborted) return "";
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      currentReasoning += char;
+      if (onReasoning) onReasoning(currentReasoning);
+    }
+
+    const mockContent = `
+# 本周工作周报 (Mock)
+
+## 1. 本周工作重点
+- 完成了 Git Weekly Reporter 的核心功能开发。
+- 集成了 AI 模型用于自动生成周报。
+
+## 2. 详细工作内容
+- **前端开发**:
+  - 实现了 Dashboard 页面，支持 Git 提交记录的展示。
+  - 实现了 Settings 页面，支持 API Key 和 Prompt 配置。
+- **后端开发**:
+  - 使用 Rust 实现了 Git Log 的获取。
+
+## 3. 下周计划
+- 优化 UI/UX 体验。
+- 添加更多自定义配置项。
+`.trim();
+
+    let current = "";
+    for (const char of mockContent.split("")) {
+      if (signal?.aborted) {
+        console.log('Mock Generation aborted');
+        return current;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      current += char;
+      if (onStream) onStream(current);
+    }
+    return mockContent;
+  }
+
+  const userPrompt = buildReportUserPrompt(promptTemplate, commits, projectContext);
+  try {
+    const res = await streamModelText(settings, userPrompt, {
+      onStream,
+      onReasoning,
+      signal,
+      sessionId,
+    });
+    return res.content;
+  } catch (error: any) {
+    if (error?.name === 'AbortError') {
+      throw error;
+    }
     throw error;
   }
 }
@@ -340,7 +407,7 @@ ${markdown}`;
   const response = await requestModel(
     buildEndpoint(provider), provider.apiKey,
     // 输出是整篇周报，预算按原文长度放宽
-    applyCustomBody(provider, buildRequestBody(provider.protocol, provider.model, prompt, false, 16384)), signal,
+    applyCustomBody(provider, buildRequestBody(provider.protocol, provider.model, prompt, false, 16384, provider.disableThinking)), signal,
     buildProviderHeaders(provider, sessionId), 'POST', activeProxy(settings),
   );
 

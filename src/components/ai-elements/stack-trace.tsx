@@ -9,11 +9,11 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import {
-  AlertTriangleIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
-} from "lucide-react";
+  TriangleAlertIcon,
+} from "@animateicons/react/lucide";
 import type { ComponentProps } from "react";
 import { createContext, memo, useContext, useMemo, useState } from "react";
 
@@ -232,7 +232,7 @@ export const StackTraceError = memo(
       )}
       {...props}
     >
-      <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
+      <TriangleAlertIcon size={16} className="size-4 shrink-0 text-destructive" />
       {children}
     </div>
   )
@@ -353,6 +353,7 @@ export const StackTraceExpandButton = memo(
         {...props}
       >
         <ChevronDownIcon
+          size={16}
           className={cn(
             "size-4 text-muted-foreground transition-transform",
             isOpen ? "rotate-180" : "rotate-0"

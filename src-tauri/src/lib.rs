@@ -1,10 +1,13 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod backup;
+mod mcp;
+
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 #[derive(Default)]
@@ -19,6 +22,43 @@ enum ModelHttpEvent {
     Error { message: String },
 }
 
+// 校验并构造 HTTP/HTTPS 代理（不输出原始地址，避免泄露代理凭据或查询参数）
+fn parse_http_proxy(proxy_url: &str) -> Result<reqwest::Proxy, String> {
+    let proxy = reqwest::Url::parse(proxy_url.trim()).map_err(|_| "代理地址无效".to_string())?;
+    if !matches!(proxy.scheme(), "http" | "https")
+        || proxy.host_str().is_none()
+        || proxy.query().is_some()
+        || proxy.fragment().is_some()
+        || proxy.path() != "/"
+    {
+        return Err("代理地址必须是 HTTP/HTTPS 代理，不能包含路径、查询或片段".to_string());
+    }
+    reqwest::Proxy::all(proxy).map_err(|_| "代理地址无效".to_string())
+}
+
+fn build_http_client(
+    proxy_url: Option<&str>,
+    connect_timeout_secs: u64,
+    total_timeout_secs: Option<u64>,
+    no_redirect: bool,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(concat!("AI-Weekly-Reporter/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(connect_timeout_secs));
+    if no_redirect {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    if let Some(secs) = total_timeout_secs {
+        builder = builder.timeout(Duration::from_secs(secs));
+    }
+    if let Some(raw) = proxy_url.filter(|value| !value.trim().is_empty()) {
+        builder = builder.proxy(parse_http_proxy(raw)?);
+    }
+    builder
+        .build()
+        .map_err(|error| format!("初始化 HTTP 客户端失败: {}", error.without_url()))
+}
+
 fn model_request(url: &str, api_key: &str, body: &Value, headers: Option<HashMap<String, String>>, method: Option<&str>, proxy_url: Option<&str>) -> Result<reqwest::RequestBuilder, String> {
     let method = match method.unwrap_or("POST") {
         "GET" => reqwest::Method::GET,
@@ -29,21 +69,9 @@ fn model_request(url: &str, api_key: &str, body: &Value, headers: Option<HashMap
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("模型接口地址必须使用 HTTP 或 HTTPS".to_string());
     }
-    let mut client = reqwest::Client::builder()
-        .user_agent(concat!("AI-Weekly-Reporter/", env!("CARGO_PKG_VERSION")))
-        // 不跟随重定向，避免把模型密钥交给其他端点。
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(30));
-    if let Some(proxy_url) = proxy_url.filter(|value| !value.trim().is_empty()) {
-        let proxy = reqwest::Url::parse(proxy_url.trim()).map_err(|_| "代理地址无效".to_string())?;
-        if !matches!(proxy.scheme(), "http" | "https") || proxy.host_str().is_none()
-            || proxy.query().is_some() || proxy.fragment().is_some() || proxy.path() != "/" {
-            return Err("代理地址必须是 HTTP/HTTPS 代理，不能包含路径、查询或片段".to_string());
-        }
-        client = client.proxy(reqwest::Proxy::all(proxy).map_err(|_| "代理地址无效".to_string())?);
-    }
-    let client = client.build()
-        .map_err(|error| format!("初始化模型 HTTP 客户端失败: {}", error.without_url()))?;
+    // 不跟随重定向，避免把模型密钥交给其他端点。
+    let client = build_http_client(proxy_url, 30, None, true)
+        .map_err(|error| error.replace("初始化 HTTP 客户端失败", "初始化模型 HTTP 客户端失败"))?;
     let mut request = client.request(method.clone(), url);
     if method == reqwest::Method::POST { request = request.json(body); }
     if let Some(headers) = headers {
@@ -494,19 +522,8 @@ async fn create_notion_page(
     let mode = sync_mode.trim().to_lowercase();
     let is_subpage_mode = mode == "subpage";
 
-    let mut client_builder = reqwest::Client::builder();
-    if let Some(proxy_raw) = proxy_url {
-        let proxy = proxy_raw.trim().to_string();
-        if !proxy.is_empty() {
-            let parsed_proxy = reqwest::Proxy::all(&proxy)
-                .map_err(|error| format!("Notion 代理地址无效: {}", error))?;
-            client_builder = client_builder.proxy(parsed_proxy);
-        }
-    }
-
-    let client = client_builder
-        .build()
-        .map_err(|error| format!("初始化 Notion HTTP 客户端失败: {}", error))?;
+    let client = build_http_client(proxy_url.as_deref(), 30, None, false)
+        .map_err(|error| error.replace("初始化 HTTP 客户端失败", "初始化 Notion HTTP 客户端失败"))?;
 
     // 按每 100 个块分批，避免超过 Notion 单次请求的 children 上限。
     let mut chunks = children_blocks.chunks(NOTION_MAX_CHILDREN_PER_REQUEST);
@@ -577,6 +594,136 @@ async fn create_notion_page(
         id: parent_page_id,
         url: Some(format!("https://www.notion.so/{}", normalized_id)),
     })
+}
+
+#[derive(Serialize)]
+struct NotionVerifyResult {
+    id: String,
+    title: String,
+}
+
+#[derive(Serialize)]
+struct ProxyTestResult {
+    status: u16,
+    latency_ms: u64,
+}
+
+fn extract_notion_page_title(body: &Value) -> String {
+    if let Some(props) = body.get("properties").and_then(Value::as_object) {
+        for prop in props.values() {
+            if prop.get("type").and_then(Value::as_str) == Some("title") {
+                if let Some(items) = prop.get("title").and_then(Value::as_array) {
+                    let title: String = items
+                        .iter()
+                        .filter_map(|item| item.get("plain_text").and_then(Value::as_str))
+                        .collect();
+                    let trimmed = title.trim();
+                    if !trimmed.is_empty() {
+                        return trimmed.to_string();
+                    }
+                }
+            }
+        }
+    }
+    "未命名页面".to_string()
+}
+
+async fn verify_notion_page_inner(
+    endpoint: &str,
+    token: &str,
+    proxy_url: Option<&str>,
+) -> Result<NotionVerifyResult, String> {
+    let client = build_http_client(proxy_url, 15, Some(20), false)
+        .map_err(|error| error.replace("初始化 HTTP 客户端失败", "初始化 Notion HTTP 客户端失败"))?;
+
+    let response = client
+        .get(endpoint)
+        .header("Authorization", format!("Bearer {}", token.trim()))
+        .header("Notion-Version", "2022-06-28")
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "连接 Notion 超时，请检查网络或代理设置".to_string()
+            } else if error.is_connect() {
+                "无法连接 Notion，请检查网络或代理设置（部分网络环境需要开启代理）".to_string()
+            } else {
+                format!("Notion 请求失败: {}", error.without_url())
+            }
+        })?;
+
+    let status = response.status();
+    let body: Value = response
+        .json()
+        .await
+        .unwrap_or_else(|_| json!({ "message": "无法解析 Notion 响应" }));
+
+    if !status.is_success() {
+        let server_msg = body.get("message").and_then(Value::as_str).unwrap_or("");
+        return Err(match status.as_u16() {
+            401 => "401：Token 无效或已过期，请确认复制的是内部集成的 Integration Token".to_string(),
+            403 => "403：没有访问权限，请确认该集成具备目标页面的读取与写入权限".to_string(),
+            404 => "404：找不到目标页面，请确认页面 ID 正确，并已在 Notion 页面的「Connections / 关联」中添加该集成".to_string(),
+            code if !server_msg.is_empty() => format!("{}：{}", code, server_msg),
+            code => format!("Notion 验证失败（HTTP {}）", code),
+        });
+    }
+
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let title = extract_notion_page_title(&body);
+    Ok(NotionVerifyResult { id, title })
+}
+
+#[tauri::command]
+async fn verify_notion_page(
+    token: String,
+    page_id: String,
+    proxy_url: Option<String>,
+) -> Result<NotionVerifyResult, String> {
+    let endpoint = format!("https://api.notion.com/v1/pages/{}", page_id.trim());
+    verify_notion_page_inner(&endpoint, &token, proxy_url.as_deref()).await
+}
+
+async fn test_proxy_inner(target_url: &str, proxy_url: &str) -> Result<ProxyTestResult, String> {
+    if proxy_url.trim().is_empty() {
+        return Err("请先填写代理地址".to_string());
+    }
+    let client = build_http_client(Some(proxy_url), 10, Some(15), false)?;
+    let started = Instant::now();
+    let response = client
+        .get(target_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "通过代理连接超时（15 秒内未响应），请检查代理节点是否可用".to_string()
+            } else if error.is_connect() {
+                "无法连接到代理服务器（连接被拒绝或不可达），请确认代理软件已启动且端口与设置一致".to_string()
+            } else {
+                format!("通过代理请求失败: {}", error.without_url())
+            }
+        })?;
+
+    let status = response.status().as_u16();
+    let latency_ms = started.elapsed().as_millis() as u64;
+    if status == 407 {
+        return Err("代理需要身份认证（HTTP 407）".to_string());
+    }
+    if matches!(status, 502 | 503 | 504) {
+        return Err(format!("代理转发失败（HTTP {}），请检查代理节点是否可用", status));
+    }
+
+    Ok(ProxyTestResult { status, latency_ms })
+}
+
+#[tauri::command]
+async fn test_proxy(proxy_url: String) -> Result<ProxyTestResult, String> {
+    test_proxy_inner("https://api.github.com", &proxy_url).await
 }
 
 fn is_git_repo(dir: &Path) -> bool {
@@ -667,10 +814,128 @@ mod scan_tests {
     }
 }
 
+#[cfg(test)]
+mod settings_network_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    fn serve_once(status_line: &'static str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut req = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                req.push_str(&line);
+            }
+            write!(
+                socket,
+                "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            req
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn verify_notion_page_extracts_title_and_sends_headers() {
+        let (base, server) = serve_once(
+            "200 OK",
+            r#"{"id":"1f2a3b4c-5d6e-7f80-91a2-b3c4d5e6f708","properties":{"title":{"type":"title","title":[{"plain_text":"周报归档"}]}}}"#,
+        );
+        let result = tauri::async_runtime::block_on(verify_notion_page_inner(
+            &format!("{base}/v1/pages/1f2a3b4c-5d6e-7f80-91a2-b3c4d5e6f708"),
+            "ntn_test_token",
+            None,
+        ))
+        .unwrap();
+        let raw_req = server.join().unwrap().to_lowercase();
+        assert!(raw_req.contains("authorization: bearer ntn_test_token\r\n"));
+        assert!(raw_req.contains("notion-version: 2022-06-28\r\n"));
+        assert_eq!(result.id, "1f2a3b4c-5d6e-7f80-91a2-b3c4d5e6f708");
+        assert_eq!(result.title, "周报归档");
+    }
+
+    #[test]
+    fn verify_notion_page_returns_actionable_errors_for_401_and_404() {
+        let (base401, s401) = serve_once("401 Unauthorized", r#"{"message":"API token is invalid."}"#);
+        let err401 = tauri::async_runtime::block_on(verify_notion_page_inner(&base401, "bad", None))
+            .err()
+            .unwrap();
+        s401.join().unwrap();
+        assert!(err401.contains("401"));
+
+        let (base404, s404) = serve_once("404 Not Found", r#"{"message":"Could not find page"}"#);
+        let err404 = tauri::async_runtime::block_on(verify_notion_page_inner(&base404, "ntn_ok", None))
+            .err()
+            .unwrap();
+        s404.join().unwrap();
+        assert!(err404.contains("404"));
+    }
+
+    #[test]
+    fn verify_notion_page_rejects_socks_proxy() {
+        let err = tauri::async_runtime::block_on(verify_notion_page_inner(
+            "https://api.notion.com/v1/pages/123",
+            "ntn_ok",
+            Some("socks5://127.0.0.1:7897"),
+        ))
+        .err()
+        .unwrap();
+        assert!(err.contains("代理"));
+    }
+
+    #[test]
+    fn test_proxy_succeeds_through_http_proxy_and_reports_status() {
+        let (proxy_url, server) = serve_once("200 OK", r#"{"current_user_url":"https://api.github.com/user"}"#);
+        let res = tauri::async_runtime::block_on(test_proxy_inner(
+            "http://api.github.invalid/",
+            &proxy_url,
+        ))
+        .unwrap();
+        let req = server.join().unwrap();
+        assert!(req.starts_with("GET http://api.github.invalid/ HTTP/1.1\r\n"));
+        assert_eq!(res.status, 200);
+    }
+
+    #[test]
+    fn test_proxy_rejects_socks_and_reports_refused_port() {
+        let err_socks = tauri::async_runtime::block_on(test_proxy_inner(
+            "https://api.github.com",
+            "socks5://127.0.0.1:7897",
+        ))
+        .err()
+        .unwrap();
+        assert!(err_socks.contains("代理"));
+
+        // 绑定后立即释放一个未监听端口，模拟代理软件未启动的连接拒绝
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let err_refused = tauri::async_runtime::block_on(test_proxy_inner(
+            "https://api.github.com",
+            &format!("http://127.0.0.1:{closed_port}"),
+        ))
+        .err()
+        .unwrap();
+        assert!(err_refused.contains("无法连接到代理") || err_refused.contains("代理"));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(ModelRequests::default())
+        .manage(mcp::McpState::default())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
@@ -685,7 +950,28 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, create_notion_page, scan_git_repos, start_model_request, cancel_model_request])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            create_notion_page,
+            verify_notion_page,
+            test_proxy,
+            scan_git_repos,
+            start_model_request,
+            cancel_model_request,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_status,
+            mcp::mcp_lan_ip,
+            mcp::mcp_tool_result,
+            backup::backup_get_dir,
+            backup::backup_write,
+            backup::backup_list,
+            backup::backup_read,
+            backup::backup_delete,
+            backup::backup_read_external,
+            backup::backup_write_external,
+            backup::backup_open_dir
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

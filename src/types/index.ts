@@ -1,4 +1,25 @@
 import type { PromptTemplate } from '@/store/prompt-templates';
+import type { InlineCitationInfo, UiMode } from './agent';
+
+export type {
+  AgentConversation,
+  AgentMessage,
+  ChatAttachment,
+  ContextTokenEstimate,
+  ConversationContextConfig,
+  ConversationStatus,
+  FileChange,
+  InlineCitationInfo,
+  PlanStepItem,
+  QueriedReportItem,
+  QueriedReportsBlock,
+  QuestionnaireBlock,
+  StackTraceBlock,
+  ThinkingLevel,
+  ThoughtStepItem,
+  ToolCallBlock,
+  UiMode,
+} from './agent';
 
 // 分支抓取范围：当前分支 / 全部分支 / 指定分支
 export type BranchMode = 'current' | 'all' | 'specific';
@@ -10,6 +31,7 @@ export interface Project {
   path: string;
   name: string;
   alias?: string;
+  enabled?: boolean; // 缺省视为启用；停用时仪表盘跳过
   lastUpdated: number;
   // 每项目抓取配置（缺省时按 'all' / 'inherit' 处理，见 git.ts）
   branchMode?: BranchMode;
@@ -40,6 +62,17 @@ export interface Report {
   projects?: string[]; // List of project names involved
   branches?: string[]; // List of branches involved
   totalCommits?: number;
+  // 外部 MCP 客户端写入的周报携带来源信息；应用内生成的不写该字段
+  source?: {
+    kind: 'mcp';
+    client: string;
+  };
+  // Agent 模式扩展元信息（可选，兼容老数据）
+  templateId?: string;
+  templateName?: string;
+  conversationId?: string;
+  notionSynced?: boolean;
+  citations?: Record<string, InlineCitationInfo>;
 }
 
 // 请求体协议：决定调用大模型时的 body 形态
@@ -59,7 +92,24 @@ export interface ModelProvider {
   authMode?: 'auto' | 'bearer' | 'api-key' | 'none';
   customHeaders?: string; // JSON 对象；支持 {{apiKey}} 和 {{sessionId}}
   customBody?: string;    // JSON 对象；null 删除默认可选参数
+  disableThinking?: boolean; // 仅 glm / openai / minimax 协议生效
   builtin?: boolean;       // 内置(glm/minimax)不可删除、不可改协议/名称
+}
+
+export type McpHost = '127.0.0.1' | '0.0.0.0';
+
+export interface McpSettings {
+  enabled: boolean;
+  host: McpHost;
+  port: number;
+  token: string;
+}
+
+export type BackupIntervalHours = 0 | 6 | 12 | 24 | 48 | 168;
+
+export interface BackupSettings {
+  intervalHours: BackupIntervalHours; // 0 表示关闭，默认 24
+  retainCount: number; // 默认 10（仅限制自动备份份数）
 }
 
 export interface AppSettings {
@@ -81,4 +131,7 @@ export interface AppSettings {
   notionContentMode: 'markdown' | 'code';
   proxyEnabled: boolean; // 本机代理开关：桌面模型请求、Notion 同步与检查更新共用
   proxyUrl: string; // 代理地址，默认 Clash Verge 的 http://127.0.0.1:7897
+  mcp: McpSettings; // 对外 HTTP MCP 服务配置
+  backup: BackupSettings; // 本地数据备份与自动备份配置
+  defaultMode?: UiMode; // 启动时默认进入的界面模式
 }

@@ -1,0 +1,705 @@
+import { useCallback, useRef } from 'react';
+import { toast } from '@yusufceng1z/ding-react';
+import dayjs from 'dayjs';
+import {
+  PlanValidationError,
+  buildQuestionnaireFollowupInstruction,
+  buildTerminalLog,
+  defaultStepTitle,
+  extractReportOutline,
+  requestAgentPlan,
+  requestCommitsAnswer,
+  requestReportsSummaryAnswer,
+} from '@/lib/agent/planner';
+import { parseReportGroups } from '@/lib/agent/citations';
+import { runQueryReportsStep, runRewriteReportStep } from './agentStepHelpers';
+import { fetchCommitFileChanges, fetchGitLogs } from '@/lib/git';
+import { getActiveProvider } from '@/lib/glm';
+import { syncReportToNotion } from '@/lib/notion';
+import { filterEnabledProjects } from '@/lib/projects';
+import { runReportGenerationPipeline } from '@/lib/report-generator';
+import { useAppStore } from '@/store';
+import { PROMPT_TEMPLATES } from '@/store/prompt-templates';
+import type {
+  AgentConversation,
+  AgentMessage,
+  ChatAttachment,
+  CommitLog,
+  ConversationContextConfig,
+  FileChange,
+  PlanStepItem,
+  Report,
+} from '@/types';
+
+export function useAgentExecutor() {
+  const abortRef = useRef<AbortController | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
+  const activeConvIdRef = useRef<string | null>(null);
+  const pendingQuestionsRef = useRef<Map<string, (option: string) => void>>(new Map());
+
+  const patchMessage = useCallback(
+    (convId: string, msgId: string, updater: (msg: AgentMessage) => AgentMessage) => {
+      useAppStore.getState().updateConversation(convId, (c) => ({
+        ...c,
+        updatedAt: Date.now(),
+        messages: c.messages.map((m) => (m.id === msgId ? updater(m) : m)),
+      }));
+    },
+    [],
+  );
+
+  const setConvStatus = useCallback(
+    (convId: string, status: AgentConversation['status'], statusText?: string) => {
+      useAppStore.getState().updateConversation(convId, (c) => ({
+        ...c,
+        updatedAt: Date.now(),
+        status,
+        statusText,
+      }));
+    },
+    [],
+  );
+
+  const stopCurrentExecution = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeConvIdRef.current = null;
+  }, []);
+
+  const stopConversationExecution = useCallback((convId: string) => {
+    if (activeConvIdRef.current !== convId) return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeConvIdRef.current = null;
+  }, []);
+
+  const runConversationTurnRef = useRef<
+    | ((
+        convId: string,
+        userText: string,
+        attachments: ChatAttachment[],
+        contextConfig: ConversationContextConfig,
+        plannerUserInput?: string,
+      ) => Promise<void>)
+    | null
+  >(null);
+
+  const resolveQuestionnaire = useCallback(
+    (convId: string, msgId: string, optionLabel: string) => {
+      const convBefore = useAppStore.getState().conversations.find((c) => c.id === convId);
+      const targetMsg = convBefore?.messages.find((m) => m.id === msgId);
+      const quest = targetMsg?.questionnaire;
+      // 已选过的问卷保持只读，防止重复点击触发多次执行
+      if (!quest || quest.resolved) return;
+
+      patchMessage(convId, msgId, (m) => ({
+        ...m,
+        questionnaire: m.questionnaire
+          ? { ...m.questionnaire, selected: optionLabel, resolved: true }
+          : undefined,
+      }));
+      const resolver = pendingQuestionsRef.current.get(msgId);
+      if (resolver) {
+        pendingQuestionsRef.current.delete(msgId);
+        resolver(optionLabel);
+        return;
+      }
+      // 应用重启后若原等待 Promise 已释放，仍以原问题 + 选中选项启动新一轮完整规划与执行
+      if (convBefore && runConversationTurnRef.current) {
+        const chosenOpt = quest.options.find((o) => o.label === optionLabel) ?? { label: optionLabel };
+        const followupPrompt = buildQuestionnaireFollowupInstruction(quest.question, chosenOpt);
+        void runConversationTurnRef.current(
+          convId,
+          chosenOpt.label,
+          [],
+          convBefore.contextConfig,
+          followupPrompt,
+        );
+      }
+    },
+    [patchMessage],
+  );
+
+  const runConversationTurn = useCallback(
+    async (
+      convId: string,
+      userText: string,
+      attachments: ChatAttachment[],
+      contextConfig: ConversationContextConfig,
+      plannerUserInput?: string,
+    ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const runToken = crypto.randomUUID();
+      activeRunIdRef.current = runToken;
+      activeConvIdRef.current = convId;
+      const effectiveInstruction = plannerUserInput ?? userText;
+      const priorMessages =
+        useAppStore.getState().conversations.find((c) => c.id === convId)?.messages ?? [];
+
+      const userMsg: AgentMessage = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        createdAt: Date.now(),
+        text: userText,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      };
+      const assistantMsgId = crypto.randomUUID();
+      const assistantMsg: AgentMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        createdAt: Date.now(),
+        plan: {
+          title: '计划',
+          running: true,
+          steps: [{ id: 'planning', label: '分析指令并生成执行计划', status: 'running' }],
+        },
+      };
+
+      useAppStore.getState().updateConversation(convId, (c) => ({
+        ...c,
+        updatedAt: Date.now(),
+        status: 'working',
+        statusText: 'Working · 规划中',
+        messages: [...c.messages, userMsg, assistantMsg],
+      }));
+
+      try {
+        const state = useAppStore.getState();
+        const enabledProjects = filterEnabledProjects(state.projects);
+        const scopedProjects =
+          contextConfig.projectIds.length > 0
+            ? enabledProjects.filter((p) => contextConfig.projectIds.includes(p.id))
+            : enabledProjects;
+        const conv = state.conversations.find((c) => c.id === convId);
+        const allTemplates = [...PROMPT_TEMPLATES, ...(state.settings.customTemplates ?? [])];
+        const reportsById = new Map<string, Report>(state.reports.map((r) => [r.id, r]));
+        const currentReportObj = conv?.reportId ? reportsById.get(conv.reportId) : undefined;
+        const resolveTemplateName = (r: Report): string =>
+          r.templateName ||
+          allTemplates.find((t) => t.id === r.templateId)?.name ||
+          '默认模板';
+        const currentReport = currentReportObj
+          ? {
+              id: currentReportObj.id,
+              templateName: resolveTemplateName(currentReportObj),
+              dateStart: currentReportObj.dateRange.start,
+              dateEnd: currentReportObj.dateRange.end,
+              outline: extractReportOutline(currentReportObj.content),
+            }
+          : undefined;
+
+        const { plan } = await requestAgentPlan(
+          state.settings,
+          {
+            userInput: effectiveInstruction,
+            todayIso: dayjs().format('YYYY-MM-DD'),
+            defaultSince: contextConfig.dateStart,
+            defaultUntil: contextConfig.dateEnd,
+            authorName: contextConfig.authorName,
+            templateId: contextConfig.templateId,
+            availableTemplates: allTemplates.map((t) => ({ id: t.id, name: t.name })),
+            enabledProjects: scopedProjects,
+            hasCurrentReport: Boolean(currentReportObj),
+            currentReport,
+            recentMessages: priorMessages,
+            reportsById,
+            existingCommits: conv?.commits,
+            attachmentNames: attachments.map((a) => a.name),
+          },
+          controller.signal,
+          (firstErr) => {
+            // 首次规划解析失败时，保留原始返回与错误栈在对话中，不隐藏，同时进入自动重试
+            const rawSnippet = firstErr.rawOutput.trim() || '（空）';
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              plan: {
+                title: '计划',
+                running: true,
+                steps: [
+                  { id: 'planning-1', label: '第 1 次规划返回非合法 JSON（已记录原文）', status: 'failed' },
+                  { id: 'planning-2', label: '正在重试规划（要求仅返回 JSON 对象）', status: 'running' },
+                ],
+              },
+              stackTraces: [
+                ...(m.stackTraces ?? []),
+                {
+                  title: '第 1 次规划校验失败（正在自动重试）',
+                  subtitle: firstErr.message,
+                  frames: [...firstErr.frames, `模型原始返回：${rawSnippet.slice(0, 400)}`],
+                },
+              ],
+            }));
+            setConvStatus(convId, 'working', 'Working · 规划重试中');
+          },
+        );
+
+        const planSteps: PlanStepItem[] = plan.steps.map((s, idx) => ({
+          id: `step-${idx}`,
+          label: s.title || defaultStepTitle(s),
+          status: 'pending',
+        }));
+
+        patchMessage(convId, assistantMsgId, (m) => ({
+          ...m,
+          plan: { title: '计划', steps: planSteps, running: true },
+        }));
+
+        const markPlanStep = (idx: number, status: PlanStepItem['status']) => {
+          patchMessage(convId, assistantMsgId, (m) =>
+            m.plan
+              ? {
+                  ...m,
+                  plan: {
+                    ...m.plan,
+                    steps: m.plan.steps.map((st, i) => (i === idx ? { ...st, status } : st)),
+                  },
+                }
+              : m,
+          );
+        };
+
+        let fetchedCommits: CommitLog[] = conv?.commits ?? [];
+        let fetchedCommitsInThisTurn = false;
+        let queriedReportsList: Report[] = [];
+        let queriedReportsInThisTurn = false;
+        let latestReport: Report | undefined = currentReportObj;
+        let fetchedSince = contextConfig.dateStart;
+        let fetchedUntil = contextConfig.dateEnd;
+
+        const buildEffectiveSettings = () => {
+          const curSettings = useAppStore.getState().settings;
+          return {
+            ...curSettings,
+            providers: curSettings.providers.map((p) =>
+              p.id === curSettings.activeProviderId
+                ? { ...p, disableThinking: contextConfig.thinkingLevel === 'off' }
+                : p,
+            ),
+          };
+        };
+
+        for (let i = 0; i < plan.steps.length; i++) {
+          if (controller.signal.aborted) break;
+          const step = plan.steps[i];
+          markPlanStep(i, 'running');
+
+          if (step.action === 'fetch_commits') {
+            fetchedSince = step.since;
+            fetchedUntil = step.until;
+            setConvStatus(convId, 'working', 'Working · 读取 Git 提交');
+            const targetProjects =
+              step.projects && step.projects.length > 0
+                ? scopedProjects.filter((p) =>
+                    step.projects!.some((name) => p.name === name || p.alias === name),
+                  )
+                : scopedProjects;
+            if (targetProjects.length === 0) {
+              throw new Error('没有匹配到已启用的 Git 项目，请先在设置中启用项目');
+            }
+
+            const toolId = `git-${i}`;
+            const t0 = Date.now();
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                { id: toolId, name: 'git log', title: `${targetProjects.length} 个仓库`, status: 'running' },
+              ],
+            }));
+
+            const logsByProject = await Promise.all(
+              targetProjects.map((p) =>
+                fetchGitLogs(
+                  p,
+                  contextConfig.authorName,
+                  `${step.since} 00:00:00`,
+                  `${step.until} 23:59:59`,
+                ),
+              ),
+            );
+            fetchedCommits = logsByProject
+              .flat()
+              .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            fetchedCommitsInThisTurn = true;
+
+            const terminalOutput = buildTerminalLog(
+              targetProjects,
+              fetchedCommits,
+              contextConfig.authorName,
+              step.since,
+            );
+            const dur = `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: m.tools?.map((t) =>
+                t.id === toolId ? { ...t, status: 'done', duration: dur, terminalOutput } : t,
+              ),
+            }));
+
+            const changedFiles: FileChange[] = [];
+            for (const proj of targetProjects) {
+              const name = proj.alias || proj.name;
+              const hashes = fetchedCommits.filter((c) => c.project === name).map((c) => c.hash);
+              if (hashes.length === 0) continue;
+              const files = await fetchCommitFileChanges(proj, hashes);
+              changedFiles.push(...files);
+            }
+
+            useAppStore.getState().updateConversation(convId, (c) => ({
+              ...c,
+              commits: fetchedCommits,
+              changedFiles,
+              contextConfig: { ...c.contextConfig, dateStart: step.since, dateEnd: step.until },
+            }));
+            markPlanStep(i, 'done');
+          } else if (step.action === 'generate_report') {
+            setConvStatus(convId, 'working', 'Working · 生成周报');
+            if (fetchedCommits.length === 0) {
+              throw new Error('没有读取到提交记录，无法生成周报');
+            }
+            const curSettings = useAppStore.getState().settings;
+            const activeProv = getActiveProvider(curSettings);
+            const effectiveSettings = {
+              ...curSettings,
+              providers: curSettings.providers.map((p) =>
+                p.id === curSettings.activeProviderId
+                  ? { ...p, disableThinking: contextConfig.thinkingLevel === 'off' }
+                  : p,
+              ),
+            };
+
+            const toolId = `gen-${i}`;
+            const genStart = Date.now();
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                {
+                  id: toolId,
+                  name: 'generate_report',
+                  title: activeProv ? `${activeProv.name} ${activeProv.model}` : '当前模型',
+                  status: 'running',
+                },
+              ],
+            }));
+
+            const res = await runReportGenerationPipeline({
+              settings: effectiveSettings,
+              enabledProjects: scopedProjects,
+              selectedLogs: fetchedCommits,
+              rangeStart: fetchedSince,
+              rangeEnd: fetchedUntil,
+              templateIdOverride: step.template_id || contextConfig.templateId,
+              conversationId: convId,
+              addReport: (r) => useAppStore.getState().addReport(r),
+              signal: controller.signal,
+              onReasoning: (chunk) => {
+                if (!chunk.trim()) return;
+                patchMessage(convId, assistantMsgId, (m) => ({
+                  ...m,
+                  reasoning: {
+                    content: chunk,
+                    streaming: true,
+                    durationSec: Math.max(1, Math.round((Date.now() - genStart) / 1000)),
+                  },
+                }));
+              },
+            });
+
+            latestReport = res.report;
+            const groups = parseReportGroups(res.report.content);
+            const itemCount = groups.reduce((n, g) => n + g.items.length, 0);
+            const kept = res.aggregated.groups.reduce((n, g) => n + g.items.length, 0);
+            const byProjectMap = new Map<string, number>();
+            for (const c of fetchedCommits) {
+              byProjectMap.set(c.project, (byProjectMap.get(c.project) ?? 0) + 1);
+            }
+            const byProject = Array.from(byProjectMap.entries())
+              .sort((a, b) => b[1] - a[1])
+              .map(([name, count]) => ({ name, count }));
+
+            const rangeShort = `${fetchedSince.slice(5)} 至 ${fetchedUntil.slice(5)}`;
+            const durText = `${Math.max(1, Math.round(res.generationDurationMs / 1000))}s`;
+
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              chainOfThought: {
+                summary: `整理了 ${res.aggregated.totalInput} 条提交 → ${kept} 条待提炼`,
+                stepCountLabel: '4 步',
+                steps: [
+                  {
+                    label: `读取 ${res.activeProjects.length} 个项目的 README 和配置作为背景`,
+                    status: 'done',
+                  },
+                  {
+                    label: '过滤合并、版本号、临时提交',
+                    badge: `${res.aggregated.droppedNoise} 条`,
+                    status: 'done',
+                  },
+                  {
+                    label: '合并重复改动',
+                    badge: `${res.aggregated.deduped} 条`,
+                    status: 'done',
+                  },
+                  {
+                    label: '按「项目 → 功能」分组',
+                    badge: `${res.aggregated.groups.length} 组`,
+                    status: 'done',
+                  },
+                ],
+              },
+              reasoning: res.reasoning.trim()
+                ? {
+                    content: res.reasoning,
+                    streaming: false,
+                    durationSec: Math.max(1, Math.round(res.generationDurationMs / 1000)),
+                  }
+                : undefined,
+              tools: m.tools?.map((t) =>
+                t.id === toolId
+                  ? {
+                      ...t,
+                      status: 'done',
+                      duration: durText,
+                      paramsJson: JSON.stringify({
+                        template: res.templateName,
+                        commits: kept,
+                        thinking:
+                          contextConfig.thinkingLevel === 'off' ? 'disabled' : contextConfig.thinkingLevel,
+                      }),
+                      resultJson: JSON.stringify({
+                        chars: res.report.content.length,
+                        items: itemCount,
+                        polish: res.polishStatus === 'skipped' ? '跳过' : res.polishStatus,
+                      }),
+                    }
+                  : t,
+              ),
+              reportCard: {
+                reportId: res.report.id,
+                rangeLabel: `本周周报 · ${rangeShort}`,
+                itemCount,
+              },
+              sources: {
+                projectCount: byProject.length,
+                commitCount: fetchedCommits.length,
+                byProject,
+              },
+              checkpoint: {
+                label: `周报初稿 · ${dayjs().format('HH:mm')} · 回到这里`,
+                reportId: res.report.id,
+                contentSnapshot: res.report.content,
+              },
+              suggestions: ['同步到 Notion', '按项目汇总本月工作'],
+            }));
+
+            useAppStore.getState().updateConversation(convId, (c) => ({
+              ...c,
+              reportId: res.report.id,
+              draftReportContent: res.report.content,
+            }));
+            markPlanStep(i, 'done');
+          } else if (step.action === 'rewrite_report') {
+            setConvStatus(convId, 'working', 'Working · 改写周报');
+            if (!latestReport) {
+              throw new Error('当前对话还没有可改写的周报，请先生成周报');
+            }
+            latestReport = await runRewriteReportStep({
+              convId,
+              assistantMsgId,
+              stepIdx: i,
+              instruction: step.instruction,
+              latestReport,
+              fetchedCommits,
+              effectiveSettings: buildEffectiveSettings(),
+              signal: controller.signal,
+              patchMessage,
+            });
+            markPlanStep(i, 'done');
+          } else if (step.action === 'query_reports') {
+            setConvStatus(convId, 'working', 'Working · 查询历史周报');
+            const queried = runQueryReportsStep(
+              step,
+              i,
+              useAppStore.getState().reports,
+              resolveTemplateName,
+            );
+            queriedReportsList = queried.matchedReports;
+            queriedReportsInThisTurn = true;
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [...(m.tools ?? []), queried.toolBlock],
+              queriedReports: queried.queriedReports,
+            }));
+            markPlanStep(i, 'done');
+          } else if (step.action === 'sync_notion') {
+            setConvStatus(convId, 'working', 'Working · 同步 Notion');
+            if (!latestReport) throw new Error('当前对话还没有可同步的周报，请先生成周报');
+            const curSettings = useAppStore.getState().settings;
+            const t0 = Date.now();
+            await syncReportToNotion(latestReport, curSettings);
+            useAppStore.getState().updateReport(latestReport.id, { notionSynced: true });
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                {
+                  id: `notion-${i}`,
+                  name: 'sync_notion',
+                  title: '已同步到 Notion',
+                  status: 'done',
+                  duration: `${((Date.now() - t0) / 1000).toFixed(1)}s`,
+                },
+              ],
+            }));
+            toast.success('已同步到 Notion');
+            markPlanStep(i, 'done');
+          } else if (step.action === 'answer') {
+            setConvStatus(convId, 'working', '正在回答');
+            const answerStart = Date.now();
+            const onStreamAnswer = (chunk: string) => {
+              patchMessage(convId, assistantMsgId, (m) => ({ ...m, text: chunk }));
+            };
+            const onReasoningAnswer = (chunk: string) => {
+              if (!chunk.trim()) return;
+              patchMessage(convId, assistantMsgId, (m) => ({
+                ...m,
+                reasoning: {
+                  content: chunk,
+                  streaming: true,
+                  durationSec: Math.max(1, Math.round((Date.now() - answerStart) / 1000)),
+                },
+              }));
+            };
+            let answerText: string;
+            if (queriedReportsInThisTurn) {
+              answerText = await requestReportsSummaryAnswer(
+                buildEffectiveSettings(),
+                effectiveInstruction,
+                queriedReportsList,
+                controller.signal,
+                onStreamAnswer,
+                onReasoningAnswer,
+              );
+            } else if (fetchedCommitsInThisTurn) {
+              answerText = await requestCommitsAnswer(
+                buildEffectiveSettings(),
+                effectiveInstruction,
+                fetchedCommits,
+                controller.signal,
+                onStreamAnswer,
+                onReasoningAnswer,
+              );
+            } else {
+              answerText = step.text;
+            }
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              text: answerText,
+              reasoning: m.reasoning ? { ...m.reasoning, streaming: false } : undefined,
+              ...(step.suggestions && step.suggestions.length > 0
+                ? { suggestions: step.suggestions }
+                : {}),
+            }));
+            markPlanStep(i, 'done');
+          } else if (step.action === 'ask_user') {
+            setConvStatus(convId, 'waiting', 'Waiting for you · 等待你的选择');
+            const chosen = await new Promise<string>((resolve) => {
+              pendingQuestionsRef.current.set(assistantMsgId, resolve);
+              patchMessage(convId, assistantMsgId, (m) => ({
+                ...m,
+                questionnaire: {
+                  id: crypto.randomUUID(),
+                  question: step.question,
+                  options: step.options,
+                },
+              }));
+            });
+            markPlanStep(i, 'done');
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              plan: m.plan ? { ...m.plan, running: false } : undefined,
+            }));
+            if (controller.signal.aborted) return;
+            const chosenOpt = step.options.find((o) => o.label === chosen) ?? { label: chosen };
+            const followupPrompt = buildQuestionnaireFollowupInstruction(step.question, chosenOpt);
+            const latestContext =
+              useAppStore.getState().conversations.find((c) => c.id === convId)?.contextConfig ??
+              contextConfig;
+            if (runConversationTurnRef.current) {
+              await runConversationTurnRef.current(
+                convId,
+                chosenOpt.label,
+                [],
+                latestContext,
+                followupPrompt,
+              );
+            }
+            return;
+          }
+        }
+
+        patchMessage(convId, assistantMsgId, (m) => ({
+          ...m,
+          plan: m.plan ? { ...m.plan, running: false } : undefined,
+        }));
+        setConvStatus(convId, 'done', 'Done');
+      } catch (error: any) {
+        if (error?.name === 'AbortError') {
+          patchMessage(convId, assistantMsgId, (m) => ({
+            ...m,
+            plan: m.plan ? { ...m.plan, running: false } : undefined,
+            text: `${m.text ? `${m.text}\n\n` : ''}已取消本次执行。`,
+          }));
+          setConvStatus(convId, 'done', '已取消');
+          return;
+        }
+
+        const errMsg = error instanceof Error ? error.message : String(error);
+        const frames =
+          error instanceof PlanValidationError
+            ? error.frames
+            : [errMsg, ...(error?.stack ? String(error.stack).split('\n').slice(1, 5).map((s) => s.trim()) : [])];
+
+        patchMessage(convId, assistantMsgId, (m) => ({
+          ...m,
+          plan: m.plan
+            ? {
+                ...m.plan,
+                running: false,
+                steps: m.plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'failed' } : s)),
+              }
+            : undefined,
+          stackTraces: [
+            ...(m.stackTraces ?? []),
+            {
+              title: error instanceof PlanValidationError ? '执行计划校验失败' : '执行出错',
+              subtitle: errMsg,
+              frames,
+            },
+          ],
+        }));
+        setConvStatus(convId, 'error', '失败');
+        toast.error('Agent 执行失败', { description: errMsg });
+      } finally {
+        if (activeRunIdRef.current === runToken) {
+          abortRef.current = null;
+          activeRunIdRef.current = null;
+          activeConvIdRef.current = null;
+        }
+      }
+    },
+    [patchMessage, setConvStatus],
+  );
+
+  runConversationTurnRef.current = runConversationTurn;
+
+  return {
+    runConversationTurn,
+    stopCurrentExecution,
+    stopConversationExecution,
+    resolveQuestionnaire,
+  };
+}

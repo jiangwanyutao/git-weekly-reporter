@@ -64,6 +64,38 @@ test('请求体只包含对应协议字段，原有 GLM/MiniMax 私有字段保�
   assert.equal(buildRequestBody('minimax', 'test', 'prompt', true).reasoning_split, true);
 });
 
+test('关闭思考时 GLM、OpenAI 兼容、MiniMax 请求体带 thinking disabled，其他协议不加', () => {
+  for (const protocol of ['glm', 'openai', 'minimax']) {
+    assert.deepEqual(buildRequestBody(protocol, 'test', 'prompt', true, 100, true).thinking, { type: 'disabled' });
+  }
+  assert.equal(buildRequestBody('openai', 'test', 'prompt', true).thinking, undefined);
+  for (const protocol of ['responses', 'anthropic', 'gemini']) {
+    assert.equal(buildRequestBody(protocol, 'test', 'prompt', true, 100, true).thinking, undefined);
+  }
+});
+
+test('流式生成按服务商设置关闭思考', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let thinking;
+  globalThis.fetch = async (_url, init) => {
+    thinking = JSON.parse(init.body).thinking;
+    return new Response(byteStream(streamBody('openai')), { headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  await generateWeeklyReport(settings(provider('openai', { disableThinking: true })), '{{commits}}', '提交', '');
+  assert.deepEqual(thinking, { type: 'disabled' });
+});
+
+test('404 错误给出实际请求地址和地址模式提示', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async () => new Response('', { status: 404 });
+  await assert.rejects(
+    testModelConnection(settings(provider('openai', { endpointMode: 'full', baseUrl: 'https://ark.example/api/v3' }))),
+    (error) => error.message.includes('POST https://ark.example/api/v3') && error.message.includes('地址模式'),
+  );
+});
+
 for (const protocol of ['openai', 'responses', 'anthropic', 'gemini']) {
   test(`${protocol}：连接测试、流式生成、润色共用协议和自定义配置`, async (t) => {
     const original = globalThis.fetch;

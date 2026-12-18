@@ -1,36 +1,37 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useAppStore } from '@/store';
-import { fetchGitLogs, getProjectContext, getProjectAuthors } from '@/lib/git';
-import { generateWeeklyReport, getActiveProvider, polishReport } from '@/lib/glm';
+import { fetchGitLogs, getProjectAuthors } from '@/lib/git';
+import { createLatestRequestGate, type LatestRequestGate } from '@/lib/latest-request';
+import { filterEnabledProjects } from '@/lib/projects';
+import { getActiveProvider } from '@/lib/glm';
 import { validateProvider } from '@/lib/provider-config';
-import { aggregateCommits, formatForPrompt, sanitizeReport, withReportHeader, findJargon, reportShape } from '@/lib/commits';
-import { completeWorkSections } from '@/lib/report-format';
+import { runReportGenerationPipeline } from '@/lib/report-generator';
 import { syncReportToNotion } from '@/lib/notion';
 import { CommitLog, Report } from '@/types';
 import { Button } from '@/components/ui/button';
-import { toast } from '@/hooks/use-toast';
+import { toast } from '@yusufceng1z/ding-react';
 import {
-  ArrowsClockwiseIcon,
-  SparkleIcon,
+  RefreshCwIcon,
+  SparklesIcon,
   XIcon,
   CheckIcon,
-  GitCommitIcon,
+  GitCommitHorizontalIcon,
   GitBranchIcon,
   FileTextIcon,
   FolderIcon,
-  CalendarBlankIcon,
-  CaretDownIcon,
+  CalendarIcon,
+  ChevronDownIcon,
   UserIcon,
   CpuIcon,
   CopyIcon,
-  PaperPlaneTiltIcon,
-  SpinnerIcon,
-  WarningCircleIcon,
-} from '@phosphor-icons/react';
+  SendIcon,
+  LoaderCircleIcon,
+  CircleAlertIcon,
+} from '@animateicons/react/lucide';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PROMPT_TEMPLATES, CUSTOM_TEMPLATE_ID, COMPLETED_WORK_TEMPLATE_ID, isUserTemplateId, resolvePromptTemplate, selectTemplate } from '@/store/prompt-templates';
+import { PROMPT_TEMPLATES, CUSTOM_TEMPLATE_ID, selectTemplate } from '@/store/prompt-templates';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import dayjs from 'dayjs';
@@ -97,14 +98,18 @@ export default function Dashboard() {
   const [authors, setAuthors] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadGateRef = useRef<LatestRequestGate | null>(null);
+  const getLoadGate = () => {
+    if (!loadGateRef.current) loadGateRef.current = createLatestRequestGate();
+    return loadGateRef.current;
+  };
 
   const activeProvider = getActiveProvider(settings);
-  const activeProviderLabel = activeProvider ? `${activeProvider.name} (${activeProvider.model})` : '未配置模型';
 
   const [dateRange, setDateRange] = useState<DateRange | undefined>(() => workWeek(mondayOf(dayjs())));
 
-  // 拖拽分隔条
-  const [leftPanelWidth, setLeftPanelWidth] = useState(38); // 百分比
+  // 拖拽分隔条：默认左列 36%，拖拽时同时约束左列 >= 290px 且右列 >= 420px
+  const [leftPanelWidth, setLeftPanelWidth] = useState(36); // 百分比
   const containerRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
 
@@ -116,7 +121,11 @@ export default function Dashboard() {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isDraggingRef.current || !containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
-      setLeftPanelWidth(Math.min(70, Math.max(20, ((e.clientX - rect.left) / rect.width) * 100)));
+      if (rect.width <= 0) return;
+      const minPct = Math.min(48, (290 / rect.width) * 100);
+      const maxPct = Math.max(minPct, Math.min(68, ((rect.width - 426) / rect.width) * 100));
+      const nextPct = ((e.clientX - rect.left) / rect.width) * 100;
+      setLeftPanelWidth(Math.min(maxPct, Math.max(minPct, nextPct)));
     };
     const handleMouseUp = () => {
       isDraggingRef.current = false;
@@ -128,6 +137,8 @@ export default function Dashboard() {
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
   };
+
+  const enabledProjects = useMemo(() => filterEnabledProjects(projects), [projects]);
 
   const loadAuthors = async (projectsList: typeof projects) => {
     if (projectsList.length === 0) {
@@ -141,36 +152,52 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    loadAuthors(projects);
-  }, [projects]);
+    loadAuthors(enabledProjects);
+  }, [enabledProjects]);
 
   // 持久化数据恢复后 projects 才有值，补一次作者加载
   useEffect(() => {
     const unsubscribe = useAppStore.subscribe((state) => {
-      if (state.projects.length > 0 && authors.length === 0) loadAuthors(state.projects);
+      const active = filterEnabledProjects(state.projects);
+      if (active.length > 0 && authors.length === 0) loadAuthors(active);
     });
     return () => unsubscribe();
   }, [authors.length]);
 
   useEffect(() => () => abortControllerRef.current?.abort(), []);
 
-  const loadLogs = async () => {
-    if (projects.length === 0) return;
+  const loadLogs = async (options?: { notifySuccess?: boolean }) => {
+    const notifySuccess = options?.notifySuccess ?? false;
+    const gate = getLoadGate();
+    if (enabledProjects.length === 0) {
+      gate.invalidate();
+      setLogs([]);
+      setSelectedHashes(new Set());
+      setLoading(false);
+      return;
+    }
+    const reqId = gate.next();
     setLoading(true);
     try {
       const since = dateRange?.from ? dayjs(dateRange.from).format('YYYY-MM-DD HH:mm:ss') : undefined;
       const until = dateRange?.to ? dayjs(dateRange.to).endOf('day').format('YYYY-MM-DD HH:mm:ss') : undefined;
-      const logsByProject = await Promise.all(projects.map((p) => fetchGitLogs(p, settings.authorName, since, until)));
+      const logsByProject = await Promise.all(enabledProjects.map((p) => fetchGitLogs(p, settings.authorName, since, until)));
+      if (!gate.isCurrent(reqId)) return;
       const allLogs = logsByProject.flat();
       allLogs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       setLogs(allLogs);
       setSelectedHashes(new Set(allLogs.map((l) => l.hash)));
-      toast({ title: '刷新成功', description: `共获取到 ${allLogs.length} 条提交记录` });
+      if (notifySuccess) {
+        toast.success('刷新成功', { description: `共获取到 ${allLogs.length} 条提交记录` });
+      }
     } catch (error) {
+      if (!gate.isCurrent(reqId)) return;
       console.error(error);
-      toast({ title: '获取失败', description: '请检查 Git 路径或权限', variant: 'destructive' });
+      toast.error('获取失败', { description: '请检查 Git 路径或权限' });
     } finally {
-      setLoading(false);
+      if (gate.isCurrent(reqId)) {
+        setLoading(false);
+      }
     }
   };
 
@@ -181,21 +208,19 @@ export default function Dashboard() {
 
   const handleGenerate = async () => {
     if (logs.length === 0) {
-      toast({ title: '无法生成', description: '当前没有 Git 提交记录', variant: 'destructive' });
+      toast.error('无法生成', { description: '当前没有 Git 提交记录' });
       return;
     }
     if (selectedLogs.length === 0) {
-      toast({ title: '无法生成', description: '请至少勾选一条提交记录', variant: 'destructive' });
+      toast.error('无法生成', { description: '请至少勾选一条提交记录' });
       return;
     }
     try {
       if (!activeProvider) throw new Error('请先添加模型供应商');
       if (activeProvider.apiKey !== 'MOCK') validateProvider(activeProvider);
     } catch (error) {
-      toast({
-        title: '模型配置不完整',
+      toast.error('模型配置不完整', {
         description: error instanceof Error ? error.message : '请检查模型设置',
-        variant: 'destructive',
       });
       return;
     }
@@ -206,137 +231,44 @@ export default function Dashboard() {
     setLastReport(null);
     setReasoning('');
     abortControllerRef.current = new AbortController();
-    const sessionId = crypto.randomUUID();
 
     try {
-      // 步骤 1：读取项目背景（仅本次勾选涉及的项目）
-      const activeProjectNames = new Set(selectedLogs.map((l) => l.project));
-      const activeProjects = projects.filter((p) => activeProjectNames.has(p.alias || p.name));
-      setStep('context', { status: 'running', details: `正在分析 ${activeProjects.length} 个项目` });
-
-      let projectContext = '';
-      try {
-        const contexts = await Promise.all(activeProjects.map((p) => getProjectContext(p)));
-        projectContext = contexts.join('\n');
-        setStep('context', { status: 'completed', details: `已读取 ${activeProjects.length} 个项目的背景资料` });
-      } catch (e) {
-        console.warn('Failed to fetch project context', e);
-        setStep('context', { status: 'failed', details: '读取项目背景失败，继续生成' });
-      }
-
-      // 步骤 2：清洗并按项目/模块归并（确定性处理）
-      setStep('aggregate', { status: 'running', details: `正在处理 ${selectedLogs.length} 条提交` });
-      const aggregated = aggregateCommits(selectedLogs);
-      const commitsText = formatForPrompt(aggregated);
-      const keptItems = aggregated.groups.reduce((n, g) => n + g.items.length, 0);
-      setStep('aggregate', {
-        status: 'completed',
-        details:
-          `${aggregated.totalInput} 条提交 → ${aggregated.groups.length} 个模块组 / ${keptItems} 条待提炼` +
-          `（过滤噪音 ${aggregated.droppedNoise} 条，重复合并 ${aggregated.deduped} 条` +
-          (aggregated.truncated > 0 ? `，超出上限省略 ${aggregated.truncated} 条` : '') +
-          '）',
-      });
-      if (keptItems === 0) {
-        throw new Error('所选提交经过滤后没有可用内容（可能全部是合并、版本号或临时提交）');
-      }
-
-      // 步骤 3：调用模型生成
-      setStep('generation', { status: 'running', details: `${activeProviderLabel} 流式输出中` });
-      const rawReport = await generateWeeklyReport(
-        settings,
-        resolvePromptTemplate(settings).promptTemplate,
-        commitsText,
-        projectContext,
-        (chunk) => setGeneratedReport(chunk),
-        (chunk) => setReasoning(chunk),
-        abortControllerRef.current.signal,
-        sessionId
-      );
-      setStep('generation', { status: 'completed', details: `已生成 ${rawReport.length} 字` });
-
-      // 步骤 4：兜底清洗；仍有技术词才二次润色，干净时跳过，不产生额外调用
       const rangeStart = dateRange?.from ? dayjs(dateRange.from).format('YYYY-MM-DD') : '';
       const rangeEnd = dateRange?.to ? dayjs(dateRange.to).format('YYYY-MM-DD') : '';
-      const customTemplate = settings.promptTemplateId === CUSTOM_TEMPLATE_ID || settings.promptTemplateId === COMPLETED_WORK_TEMPLATE_ID || isUserTemplateId(settings.promptTemplateId);
-      const sanitized = sanitizeReport(rawReport);
-      let cleaned = reportShape(sanitized) === reportShape(rawReport) ? sanitized : rawReport;
-      const removed = rawReport.length - cleaned.length;
-
-      const jargon = findJargon(cleaned);
-      if (jargon.length === 0) {
-        setStep('polish', { status: 'skipped', details: '未发现残留技术词，跳过润色' });
-      } else {
-        setStep('polish', {
-          status: 'running',
-          details: `发现 ${jargon.length} 处读者看不懂的词：${jargon.slice(0, 6).join('、')}${jargon.length > 6 ? ' 等' : ''}`,
-        });
-        try {
-          const polished = await polishReport(settings, cleaned, jargon, abortControllerRef.current.signal, sessionId);
-          const cleanedPolished = sanitizeReport(polished);
-          const left = findJargon(cleanedPolished);
-          // 结构被改动或没改善，一律退回原稿——宁可留几个词，也不能把周报改坏
-          const shapeKept = reportShape(cleanedPolished) === reportShape(cleaned);
-          const improved = left.length < jargon.length;
-          if (shapeKept && improved) {
-            cleaned = cleanedPolished;
-            setStep('polish', {
-              status: 'completed',
-              details: `已改写 ${jargon.length - left.length} 处${left.length ? `，仍剩 ${left.length} 处` : '，全部处理完毕'}`,
-            });
-          } else {
-            setStep('polish', { status: 'completed', details: shapeKept ? '润色没有改善，保留原稿' : '润色改动了周报结构，已退回原稿' });
-          }
-        } catch (e: any) {
-          if (e?.name === 'AbortError') throw e;
-          console.warn('Polish failed, keeping original', e);
-          setStep('polish', { status: 'failed', details: `润色失败，保留原稿：${e?.message || e}` });
-        }
-      }
-
-      const reportContent = settings.promptTemplateId === COMPLETED_WORK_TEMPLATE_ID
-        ? completeWorkSections(cleaned)
-        : customTemplate ? cleaned : withReportHeader(cleaned, rangeStart, rangeEnd);
-      setStep('cleanup', {
-        status: 'completed',
-        details: removed > 0 ? `清除了 ${removed} 个字符的技术标记` : '未发现需要清除的技术标记',
+      const result = await runReportGenerationPipeline({
+        settings,
+        enabledProjects,
+        selectedLogs,
+        rangeStart,
+        rangeEnd,
+        addReport,
+        signal: abortControllerRef.current.signal,
+        onStep: (ev) => setStep(ev.id, { status: ev.status, details: ev.details }),
+        onStream: (chunk) => setGeneratedReport(chunk),
+        onReasoning: (chunk) => setReasoning(chunk),
       });
-      setGeneratedReport(reportContent);
 
-      if (!reportContent.trim()) {
-        throw new Error('模型没有产出有效内容，本次不保存');
-      }
-
-      const newReport: Report = {
-        id: crypto.randomUUID(),
-        createdAt: Date.now(),
-        dateRange: { start: rangeStart, end: rangeEnd },
-        content: reportContent,
-        status: 'generated',
-        projects: Array.from(new Set(selectedLogs.map((l) => l.project))),
-        branches: Array.from(new Set(selectedLogs.map((l) => l.branch).filter(Boolean) as string[])),
-        totalCommits: selectedLogs.length,
-      };
-      addReport(newReport);
-      setLastReport(newReport);
-
+      setLastReport(result.report);
       if (settings.notionAutoSync) {
-        try {
-          const notionResult = await syncReportToNotion(newReport, settings);
+        if (result.notionSynced) {
           const syncDescription =
-            settings.notionSyncMode === 'subpage' ? '已保存至历史记录，并创建 Notion 子页面' : '已保存至历史记录，并追加到 Notion 文档正文';
-          toast({ title: '周报生成成功', description: notionResult.url ? syncDescription : '已保存至历史记录，并完成 Notion 同步' });
-        } catch (syncError: any) {
-          toast({ title: '周报已保存', description: `已保存至历史记录，${syncError.message || 'Notion 同步失败'}`, variant: 'destructive' });
+            settings.notionSyncMode === 'subpage'
+              ? '已保存至历史记录，并创建 Notion 子页面'
+              : '已保存至历史记录，并追加到 Notion 文档正文';
+          toast.success('周报生成成功', { description: syncDescription });
+        } else {
+          toast.error('周报已保存', {
+            description: `已保存至历史记录，${result.notionError || 'Notion 同步失败'}`,
+          });
         }
       } else {
-        toast({ title: '周报生成成功', description: '已保存至历史记录' });
+        toast.success('周报生成成功', { description: '已保存至历史记录' });
       }
     } catch (error: any) {
       if (error.name === 'AbortError') {
-        toast({ title: '生成已取消', description: '用户手动停止或切换页面' });
+        toast.info('生成已取消', { description: '用户手动停止或切换页面' });
       } else {
-        toast({ title: '生成失败', description: error.message, variant: 'destructive' });
+        toast.error('生成失败', { description: error.message });
         setAgentSteps((prev) => {
           const running = prev.find((s) => s.status === 'running') ?? prev[prev.length - 1];
           return running ? prev.map((s) => (s.id === running.id ? { ...s, status: 'failed', details: error.message } : s)) : prev;
@@ -353,9 +285,9 @@ export default function Dashboard() {
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(generatedReport);
-      toast({ title: '已复制', description: '周报 Markdown 已复制到剪贴板' });
+      toast.success('已复制', { description: '周报 Markdown 已复制到剪贴板' });
     } catch {
-      toast({ title: '复制失败', description: '无法访问剪贴板', variant: 'destructive' });
+      toast.error('复制失败', { description: '无法访问剪贴板' });
     }
   };
 
@@ -364,9 +296,9 @@ export default function Dashboard() {
     setSyncing(true);
     try {
       await syncReportToNotion(lastReport, settings);
-      toast({ title: 'Notion 同步成功' });
+      toast.success('Notion 同步成功');
     } catch (e: any) {
-      toast({ title: 'Notion 同步失败', description: e.message, variant: 'destructive' });
+      toast.error('Notion 同步失败', { description: e.message });
     } finally {
       setSyncing(false);
     }
@@ -378,8 +310,18 @@ export default function Dashboard() {
   useEffect(() => {
     // 仅在日期范围完整时自动刷新，避免只选开始日期就触发请求
     if (!dateRangeFromTs || !dateRangeToTs) return;
-    if (useAppStore.getState().projects.length > 0) void loadLogs();
-  }, [projects, settings.authorName, dateRangeFromTs, dateRangeToTs]);
+    const gate = getLoadGate();
+    if (filterEnabledProjects(useAppStore.getState().projects).length > 0) {
+      void loadLogs({ notifySuccess: false });
+    } else {
+      gate.invalidate();
+      setLogs([]);
+      setSelectedHashes(new Set());
+    }
+    return () => {
+      gate.invalidate();
+    };
+  }, [enabledProjects, settings.authorName, dateRangeFromTs, dateRangeToTs]);
 
   const groupedLogs = useMemo(() => {
     const groups: Record<string, CommitLog[]> = {};
@@ -437,15 +379,27 @@ export default function Dashboard() {
   const stepMap = useMemo(() => new Map(agentSteps.map((s) => [s.id, s])), [agentSteps]);
   const currentStep = agentSteps.find((s) => s.status === 'running') ?? agentSteps[agentSteps.length - 1];
   const hasOutput = Boolean(generatedReport || reasoning || generating || agentSteps.length > 0);
+  const activeTemplateId = settings.promptTemplateId ?? PROMPT_TEMPLATES[0].id;
+  const activeTemplateName =
+    activeTemplateId === CUSTOM_TEMPLATE_ID
+      ? '自定义（已手动修改）'
+      : [...PROMPT_TEMPLATES, ...(settings.customTemplates ?? [])].find((t) => t.id === activeTemplateId)?.name ??
+        '提示词模板';
+  const activeProviderTitle = activeProvider ? `${activeProvider.name} (${activeProvider.model})` : '选择模型';
+  const previewStatusText = generating
+    ? `AI 生成中 · 已生成 ${generatedReport.length} 字`
+    : generatedReport
+      ? '生成完成'
+      : '选择提交后点击生成';
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden px-6 py-5">
+    <div className="flex h-full flex-col gap-4 overflow-hidden px-6 py-5 max-[1119px]:gap-3 max-[1119px]:px-4 max-[1119px]:py-3.5">
       {/* 页头 */}
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">仪表盘</h1>
           <p className="page-subtitle">
-            {projects.length} 个项目 · 作者 {settings.authorName || '全部'} · {fmt(dateRange?.from)} 至 {fmt(dateRange?.to)}
+            {enabledProjects.length} 个项目 · 作者 {settings.authorName || '全部'} · {fmt(dateRange?.from)} 至 {fmt(dateRange?.to)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -476,7 +430,10 @@ export default function Dashboard() {
             value={settings.authorName || 'all'}
             onValueChange={(val) => updateSettings({ authorName: val === 'all' ? '' : val })}
           >
-            <SelectTrigger className="h-9 w-auto min-w-[150px] gap-2 text-[13px]">
+            <SelectTrigger
+              title={settings.authorName || '全部作者'}
+              className="h-9 w-auto min-w-[130px] max-w-[170px] gap-2 overflow-hidden text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
+            >
               <UserIcon size={14} className="text-muted-foreground" />
               <SelectValue placeholder="全部作者" />
             </SelectTrigger>
@@ -489,37 +446,37 @@ export default function Dashboard() {
               ))}
             </SelectContent>
           </Select>
-          <Button variant="outline" onClick={loadLogs} disabled={loading || generating}>
-            <ArrowsClockwiseIcon size={16} className={loading ? 'animate-spin' : ''} />
+          <Button variant="outline" data-dashboard-refresh onClick={() => void loadLogs({ notifySuccess: true })} disabled={loading || generating}>
+            <RefreshCwIcon size={16} className={loading ? 'animate-spin' : ''} />
             刷新
           </Button>
         </div>
       </div>
 
-      {/* 统计 */}
-      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile icon={<GitCommitIcon size={20} />} tone="primary" label="本周提交" value={logs.length} sub={`已选 ${selectedLogs.length}`} tag="当前筛选范围" />
+      {/* 统计：960~1200+ 全宽度保持 4 列单行，避免小窗口两行挤压工作区高度 */}
+      <div className="grid shrink-0 grid-cols-4 gap-3 max-[1119px]:gap-2.5">
+        <StatTile icon={<GitCommitHorizontalIcon size={20} />} tone="primary" label="本周提交" value={logs.length} sub={`已选 ${selectedLogs.length}`} tag="当前筛选范围" />
         <StatTile icon={<FileTextIcon size={20} />} tone="success" label="已生成周报" value={reports.length} tag="历史总计" />
         <StatTile
           icon={<FolderIcon size={20} />}
           tone="blue"
           label="活跃项目"
           value={Object.keys(groupedLogs).length}
-          sub={`/ ${projects.length}`}
-          tag={Object.keys(groupedLogs).length === projects.length && projects.length > 0 ? '全部有提交' : '有提交的项目'}
+          sub={`/ ${enabledProjects.length}`}
+          tag={Object.keys(groupedLogs).length === enabledProjects.length && enabledProjects.length > 0 ? '全部有提交' : '有提交的项目'}
         />
-        <StatTile icon={<CalendarBlankIcon size={20} />} tone="warning" label="统计周期" value={weekProgress.value} sub={weekProgress.hint} tag={weekProgress.tag} />
+        <StatTile icon={<CalendarIcon size={20} />} tone="warning" label="统计周期" value={weekProgress.value} sub={weekProgress.hint} tag={weekProgress.tag} />
       </div>
 
       {/* 工作区 */}
       <div ref={containerRef} className="flex min-h-0 flex-1 overflow-hidden rounded-[10px] border border-border bg-card shadow-sm">
-        {/* 左：提交列表 */}
-        <div className="flex h-full flex-col overflow-hidden" style={{ width: `${leftPanelWidth}%` }}>
+        {/* 左：提交列表，最小宽度 290px 防止作者名折行 */}
+        <div className="flex h-full min-w-[290px] shrink-0 flex-col overflow-hidden" style={{ width: `${leftPanelWidth}%` }}>
           <div className="flex min-h-[54px] shrink-0 items-center gap-3 border-b border-border px-3.5">
             <h2 className="shrink-0 whitespace-nowrap text-sm font-semibold">提交记录</h2>
             <div className="flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1" title="已选 / 提交总数">
-                <GitCommitIcon size={13} /> {selectedLogs.length} / {logs.length} 已选
+                <GitCommitHorizontalIcon size={13} /> {selectedLogs.length} / {logs.length} 已选
               </span>
               <span className="inline-flex items-center gap-1" title="已选提交涉及分支">
                 <GitBranchIcon size={13} /> {selectedBranches} 分支
@@ -537,8 +494,16 @@ export default function Dashboard() {
           <ScrollArea className="min-h-0 flex-1">
             {logs.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground">
-                <GitCommitIcon size={28} className="opacity-40" />
-                <p className="text-sm">{loading ? '正在读取提交…' : projects.length === 0 ? '还没有项目，先在左侧「添加项目」' : '该范围内没有提交，换个日期试试'}</p>
+                <GitCommitHorizontalIcon size={28} className="opacity-40" />
+                <p className="text-sm">
+                  {loading
+                    ? '正在读取提交…'
+                    : projects.length === 0
+                      ? '还没有项目，先在左侧「添加项目」'
+                      : enabledProjects.length === 0
+                        ? '所有项目均已停用，可在「系统配置」里启用'
+                        : '该范围内没有提交，换个日期试试'}
+                </p>
               </div>
             ) : (
               Object.entries(groupedLogs).map(([project, projectLogs]) => {
@@ -554,11 +519,11 @@ export default function Dashboard() {
                       />
                       <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2 text-left">
                         <span className={cn('h-2 w-2 shrink-0 rounded-full', projectDot(project))} />
-                        <span className="truncate text-[13px] font-semibold">{project}</span>
+                        <span title={project} className="truncate text-[13px] font-semibold">{project}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {selectedInProject} / {projectLogs.length} 已选
                         </span>
-                        <CaretDownIcon size={14} className="ml-auto shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/collapsible:-rotate-90" />
+                        <ChevronDownIcon size={14} className="ml-auto shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/collapsible:-rotate-90" />
                       </CollapsibleTrigger>
                     </div>
                     <CollapsibleContent>
@@ -580,15 +545,17 @@ export default function Dashboard() {
                                 )}
                                 {text}
                               </div>
-                              <div className="mt-1 flex items-center gap-2.5 text-[11px] text-muted-foreground">
-                                <code className="font-mono">{log.hash.slice(0, 7)}</code>
+                              <div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-[11px] text-muted-foreground">
+                                <code className="shrink-0 font-mono">{log.hash.slice(0, 7)}</code>
                                 {log.branch && (
-                                  <span className="inline-flex items-center gap-1">
-                                    <GitBranchIcon size={12} /> {log.branch}
+                                  <span className="inline-flex min-w-0 max-w-[42%] items-center gap-1" title={log.branch}>
+                                    <GitBranchIcon size={12} className="shrink-0" />
+                                    <span className="truncate">{log.branch}</span>
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1">
-                                  <UserIcon size={12} /> {log.author}
+                                <span className="inline-flex min-w-0 flex-1 items-center gap-1" title={log.author}>
+                                  <UserIcon size={12} className="shrink-0" />
+                                  <span className="truncate whitespace-nowrap">{log.author}</span>
                                 </span>
                               </div>
                             </div>
@@ -612,75 +579,87 @@ export default function Dashboard() {
           <span className="absolute left-[1px] top-1/2 h-9 w-1 -translate-y-1/2 rounded bg-input group-hover:bg-primary" />
         </div>
 
-        {/* 右：周报预览 */}
-        <div className="flex h-full flex-1 flex-col overflow-hidden">
-          <div className="flex min-h-[54px] shrink-0 items-center gap-3 border-b border-border px-3.5">
-            <h2 className="shrink-0 whitespace-nowrap text-sm font-semibold">周报预览</h2>
-            <span className="truncate text-xs text-muted-foreground">
-              {generating ? `AI 生成中 · 已生成 ${generatedReport.length} 字` : generatedReport ? '生成完成' : '选择提交后点击生成'}
-            </span>
-            <div className="ml-auto flex items-center gap-2">
-              <Select value={settings.activeProviderId} onValueChange={(id) => updateSettings({ activeProviderId: id })} disabled={generating}>
-                <SelectTrigger className="h-9 w-auto min-w-[130px] gap-2 text-[13px]">
-                  <CpuIcon size={14} className="text-muted-foreground" />
-                  <SelectValue placeholder="选择模型" />
-                </SelectTrigger>
-                <SelectContent>
-                  {settings.providers.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={settings.promptTemplateId ?? PROMPT_TEMPLATES[0].id}
-                onValueChange={(id) => updateSettings(selectTemplate(settings, id))}
-                disabled={generating}
-              >
-                <SelectTrigger className="h-9 w-auto min-w-[150px] gap-2 text-[13px]">
-                  <SparkleIcon size={14} className="text-muted-foreground" />
-                  <SelectValue placeholder="提示词模板" />
-                </SelectTrigger>
-                <SelectContent>
-                  {PROMPT_TEMPLATES.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                  {(settings.customTemplates?.length ?? 0) > 0 && <SelectSeparator />}
-                  {(settings.customTemplates ?? []).map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                  {settings.promptTemplateId === CUSTOM_TEMPLATE_ID && (
-                    <SelectItem value={CUSTOM_TEMPLATE_ID}>自定义（已手动修改）</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-              {generating ? (
-                <Button variant="outline" onClick={handleStopGenerate}>
-                  <XIcon size={16} />
-                  停止
-                </Button>
-              ) : (
-                <Button onClick={handleGenerate} disabled={selectedLogs.length === 0}>
-                  <SparkleIcon size={16} weight="fill" />
-                  生成周报
-                </Button>
-              )}
+        {/* 右：周报预览（1200×700 下单行排布；仅预览列 < 520px 时自动拆成两行，主按钮始终完整可见） */}
+        <div className="dash-preview-pane flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="dash-preview-head shrink-0 border-b border-border px-3.5">
+            <div className="dash-preview-title">
+              <h2 className="shrink-0 whitespace-nowrap text-sm font-semibold">周报预览</h2>
+              <span title={previewStatusText} className="min-w-0 truncate text-xs text-muted-foreground">
+                {previewStatusText}
+              </span>
+            </div>
+            <div className="dash-preview-controls">
+              <div className="dash-preview-selects">
+                <Select value={settings.activeProviderId} onValueChange={(id) => updateSettings({ activeProviderId: id })} disabled={generating}>
+                  <SelectTrigger
+                    title={activeProviderTitle}
+                    className="h-9 w-auto min-w-[130px] gap-1.5 text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
+                  >
+                    <CpuIcon size={14} className="text-muted-foreground" />
+                    <SelectValue placeholder="选择模型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {settings.providers.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={activeTemplateId}
+                  onValueChange={(id) => updateSettings(selectTemplate(settings, id))}
+                  disabled={generating}
+                >
+                  <SelectTrigger
+                    title={activeTemplateName}
+                    className="h-9 w-auto max-w-[150px] gap-1.5 overflow-hidden text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
+                  >
+                    <SparklesIcon size={14} className="text-muted-foreground" />
+                    <SelectValue placeholder="提示词模板" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROMPT_TEMPLATES.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                    {(settings.customTemplates?.length ?? 0) > 0 && <SelectSeparator />}
+                    {(settings.customTemplates ?? []).map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                    {settings.promptTemplateId === CUSTOM_TEMPLATE_ID && (
+                      <SelectItem value={CUSTOM_TEMPLATE_ID}>自定义（已手动修改）</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="dash-preview-primary">
+                {generating ? (
+                  <Button variant="outline" className="shrink-0 whitespace-nowrap" onClick={handleStopGenerate}>
+                    <XIcon size={16} />
+                    停止
+                  </Button>
+                ) : (
+                  <Button className="shrink-0 whitespace-nowrap" onClick={handleGenerate} disabled={selectedLogs.length === 0}>
+                    <SparklesIcon size={16} />
+                    生成周报
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
 
           {agentSteps.length > 0 && (
             <div className="shrink-0 border-b border-border bg-muted/60 px-3.5 py-2">
-              <div className="flex items-center overflow-x-auto text-xs">
+              <div className="flex flex-wrap items-center gap-y-1.5 text-xs">
                 {STEP_ORDER.map((id, i) => {
                   const st = stepMap.get(id)?.status ?? 'pending';
                   return (
                     <div key={id} className="flex items-center whitespace-nowrap">
-                      {i > 0 && <span className="mx-2 h-px w-5 shrink-0 bg-input" />}
+                      {i > 0 && <span className="mx-1.5 h-px w-3.5 shrink-0 bg-input" />}
                       <StepDot status={st} index={i + 1} />
                       <span
                         className={cn(
@@ -695,7 +674,11 @@ export default function Dashboard() {
                   );
                 })}
               </div>
-              {currentStep?.details && <p className="mt-1.5 truncate text-[11px] text-muted-foreground">{currentStep.details}</p>}
+              {currentStep?.details && (
+                <p title={currentStep.details} className="mt-1.5 truncate text-[11px] text-muted-foreground">
+                  {currentStep.details}
+                </p>
+              )}
             </div>
           )}
 
@@ -716,15 +699,15 @@ export default function Dashboard() {
                 )}
                 {!generatedReport && generating && (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <SpinnerIcon size={16} className="animate-spin" /> 正在思考并撰写周报…
+                    <LoaderCircleIcon size={16} className="animate-spin" /> 正在思考并撰写周报…
                   </div>
                 )}
               </div>
             </ScrollArea>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-10 text-center text-muted-foreground">
-              <div className="grid h-14 w-14 place-items-center rounded-2xl bg-accent text-accent-foreground">
-                <SparkleIcon size={26} weight="fill" />
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 overflow-y-auto px-8 py-4 text-center text-muted-foreground">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent text-accent-foreground">
+                <SparklesIcon size={24} />
               </div>
               <p className="font-semibold text-foreground">还没有生成周报</p>
               <p className="text-[13px] leading-relaxed">
@@ -735,7 +718,7 @@ export default function Dashboard() {
               </p>
               {selectedLogs.length > 0 && (
                 <Button className="mt-1.5" onClick={handleGenerate}>
-                  <SparkleIcon size={16} weight="fill" />
+                  <SparklesIcon size={16} />
                   立即生成
                 </Button>
               )}
@@ -744,27 +727,34 @@ export default function Dashboard() {
 
           {generatedReport && !generating && (
             <div className="flex shrink-0 items-center gap-2 border-t border-border px-3.5 py-2.5">
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                title={
+                  lastReport
+                    ? `已保存到历史${settings.notionAutoSync ? '，并已同步到 Notion' : ''}`
+                    : '本次生成未保存'
+                }
+                className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground"
+              >
                 {lastReport ? (
                   <>
-                    <CheckIcon size={13} className="text-success" weight="bold" />
-                    已保存到历史{settings.notionAutoSync && '，并已同步到 Notion'}
+                    <CheckIcon size={13} className="shrink-0 text-success" />
+                    <span className="truncate">已保存到历史{settings.notionAutoSync && '，并已同步到 Notion'}</span>
                   </>
                 ) : (
                   <>
-                    <WarningCircleIcon size={13} className="text-warning" />
-                    本次生成未保存
+                    <CircleAlertIcon size={13} className="shrink-0 text-warning" />
+                    <span className="truncate">本次生成未保存</span>
                   </>
                 )}
               </span>
-              <div className="ml-auto flex gap-1.5">
-                <Button variant="outline" size="sm" onClick={handleCopy}>
+              <div className="ml-auto flex shrink-0 gap-1.5">
+                <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={handleCopy}>
                   <CopyIcon size={14} />
                   复制
                 </Button>
                 {lastReport && settings.notionApiKey && (
-                  <Button variant="outline" size="sm" onClick={handleSyncNotion} disabled={syncing}>
-                    {syncing ? <SpinnerIcon size={14} className="animate-spin" /> : <PaperPlaneTiltIcon size={14} />}
+                  <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={handleSyncNotion} disabled={syncing}>
+                    {syncing ? <LoaderCircleIcon size={14} className="animate-spin" /> : <SendIcon size={14} />}
                     同步 Notion
                   </Button>
                 )}
@@ -800,11 +790,11 @@ function StatTile({
   tag?: string;
 }) {
   return (
-    <div className="flex items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 shadow-sm">
-      <div className={cn('grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px]', TONE[tone])}>{icon}</div>
-      <div className="min-w-0">
-        <div className="whitespace-nowrap text-xs text-muted-foreground">{label}</div>
-        <div className="whitespace-nowrap text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+    <div className="flex min-w-0 items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 shadow-sm max-[1119px]:gap-2.5 max-[1119px]:px-3 max-[1119px]:py-2.5">
+      <div className={cn('grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] max-[1119px]:h-8 max-[1119px]:w-8', TONE[tone])}>{icon}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate whitespace-nowrap text-xs text-muted-foreground">{label}</div>
+        <div className="truncate whitespace-nowrap text-2xl font-semibold leading-tight tracking-tight tabular-nums max-[1119px]:text-xl">
           {value}
           {sub && <span className="ml-1 text-xs font-medium text-muted-foreground">{sub}</span>}
         </div>
@@ -819,19 +809,19 @@ function StepDot({ status, index }: { status: StepStatus; index: number }) {
   if (status === 'completed' || status === 'skipped')
     return (
       <span className={cn(base, 'border-success bg-success text-success-foreground', status === 'skipped' && 'opacity-50')}>
-        <CheckIcon size={10} weight="bold" />
+        <CheckIcon size={10} />
       </span>
     );
   if (status === 'running')
     return (
       <span className={cn(base, 'border-primary text-primary')}>
-        <SpinnerIcon size={10} weight="bold" className="animate-spin" />
+        <LoaderCircleIcon size={10} className="animate-spin" />
       </span>
     );
   if (status === 'failed')
     return (
       <span className={cn(base, 'border-destructive bg-destructive text-destructive-foreground')}>
-        <XIcon size={10} weight="bold" />
+        <XIcon size={10} />
       </span>
     );
   return <span className={cn(base, 'border-input text-muted-foreground')}>{index}</span>;

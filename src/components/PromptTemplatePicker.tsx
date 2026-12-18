@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PlusIcon, PencilSimpleIcon, TrashIcon, WarningIcon, FloppyDiskIcon } from '@phosphor-icons/react';
+import { PlusIcon, PencilIcon, TrashIcon, TriangleAlertIcon, SaveIcon } from '@animateicons/react/lucide';
 import type { AppSettings } from '@/types';
 import {
   PROMPT_TEMPLATES,
@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { toast } from '@/hooks/use-toast';
+import { toast } from '@yusufceng1z/ding-react';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -53,7 +53,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
     if (draft.mode === 'create') {
       onChange((prev) => addUserTemplate(prev, draft));
       // 底部「有未保存的更改」保存条已经提示要保存，这里只报结果
-      toast({ title: `已新建并切换到「${draft.name.trim()}」` });
+      toast.success(`已新建并切换到「${draft.name.trim()}」`);
     } else {
       onChange((prev) => updateUserTemplate(prev, draft.id!, { name: draft.name, description: draft.description }));
     }
@@ -65,7 +65,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
     if (!t) return;
     const wasSelected = settings.promptTemplateId === t.id;
     onChange((prev) => removeUserTemplate(prev, t.id));
-    toast({ title: `已删除模板「${t.name}」`, description: wasSelected ? '已切回默认模板' : undefined });
+    toast.success(`已删除模板「${t.name}」`, wasSelected ? { description: '已切回默认模板' } : undefined);
     setPendingDelete(null);
   };
 
@@ -106,7 +106,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
               onClick={() => openEdit(t)}
               className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
             >
-              <PencilSimpleIcon size={14} />
+              <PencilIcon size={14} />
             </button>
             <button
               type="button"
@@ -144,7 +144,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
         <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
           <span>当前是修改过的提示词，升级时不会被覆盖。</span>
           <Button variant="outline" size="sm" className="h-7" onClick={() => openCreate(settings.promptTemplate)}>
-            <FloppyDiskIcon size={13} />
+            <SaveIcon size={13} />
             保存为模板
           </Button>
         </div>
@@ -164,7 +164,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
         </p>
       ) : (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-warning">
-          <WarningIcon size={13} />
+          <TriangleAlertIcon size={13} />
           提示词里没有 <code className="font-mono">{'{{commits}}'}</code>，生成时模型拿不到提交记录。
         </p>
       )}
@@ -229,7 +229,7 @@ export function PromptTemplatePicker({ settings, onChange }: Props) {
                   />
                   {draftMissingCommits && (
                     <p className="flex items-center gap-1.5 text-xs text-warning">
-                      <WarningIcon size={13} />
+                      <TriangleAlertIcon size={13} />
                       内容里没有 <code className="font-mono">{'{{commits}}'}</code>，生成时模型拿不到提交记录。
                     </p>
                   )}

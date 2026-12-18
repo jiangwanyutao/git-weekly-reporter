@@ -8,12 +8,12 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import {
-  CheckCircle2Icon,
   ChevronRightIcon,
+  CircleCheckBigIcon,
   CircleDotIcon,
   CircleIcon,
-  XCircleIcon,
-} from "lucide-react";
+  CircleXIcon,
+} from "@animateicons/react/lucide";
 import {
   type ComponentProps,
   createContext,
@@ -102,7 +102,7 @@ export const TestResultsSummary = ({
             className="gap-1 bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
             variant="secondary"
           >
-            <CheckCircle2Icon className="size-3" />
+            <CircleCheckBigIcon size={12} className="size-3" />
             {summary.passed} passed
           </Badge>
           {summary.failed > 0 && (
@@ -110,7 +110,7 @@ export const TestResultsSummary = ({
               className="gap-1 bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
               variant="secondary"
             >
-              <XCircleIcon className="size-3" />
+              <CircleXIcon size={12} className="size-3" />
               {summary.failed} failed
             </Badge>
           )}
@@ -119,7 +119,7 @@ export const TestResultsSummary = ({
               className="gap-1 bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
               variant="secondary"
             >
-              <CircleIcon className="size-3" />
+              <CircleIcon size={12} className="size-3" />
               {summary.skipped} skipped
             </Badge>
           )}
@@ -256,7 +256,7 @@ export const TestSuiteName = ({
       )}
       {...props}
     >
-      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+      <ChevronRightIcon size={16} className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
       <TestStatusIcon status={status} />
       <span className="font-medium text-sm">{children ?? name}</span>
     </CollapsibleTrigger>
@@ -364,10 +364,10 @@ const statusStyles: Record<TestStatus, string> = {
 };
 
 const statusIcons: Record<TestStatus, React.ReactNode> = {
-  passed: <CheckCircle2Icon className="size-4" />,
-  failed: <XCircleIcon className="size-4" />,
-  skipped: <CircleIcon className="size-4" />,
-  running: <CircleDotIcon className="size-4 animate-pulse" />,
+  passed: <CircleCheckBigIcon size={16} className="size-4" />,
+  failed: <CircleXIcon size={16} className="size-4" />,
+  skipped: <CircleIcon size={16} className="size-4" />,
+  running: <CircleDotIcon size={16} className="size-4 animate-pulse" />,
 };
 
 const TestStatusIcon = ({ status }: { status: TestStatus }) => (

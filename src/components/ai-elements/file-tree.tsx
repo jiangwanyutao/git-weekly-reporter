@@ -11,7 +11,7 @@ import {
   FileIcon,
   FolderIcon,
   FolderOpenIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import {
   createContext,
   type HTMLAttributes,
@@ -130,6 +130,7 @@ export const FileTreeFolder = ({
               type="button"
             >
               <ChevronRightIcon
+                size={16}
                 className={cn(
                   "size-4 shrink-0 text-muted-foreground transition-transform",
                   isExpanded && "rotate-90"
@@ -137,9 +138,9 @@ export const FileTreeFolder = ({
               />
               <FileTreeIcon>
                 {isExpanded ? (
-                  <FolderOpenIcon className="size-4 text-blue-500" />
+                  <FolderOpenIcon size={16} className="size-4 text-blue-500" />
                 ) : (
-                  <FolderIcon className="size-4 text-blue-500" />
+                  <FolderIcon size={16} className="size-4 text-blue-500" />
                 )}
               </FileTreeIcon>
               <FileTreeName>{name}</FileTreeName>
@@ -203,7 +204,7 @@ export const FileTreeFile = ({
           <>
             <span className="size-4" /> {/* Spacer for alignment */}
             <FileTreeIcon>
-              {icon ?? <FileIcon className="size-4 text-muted-foreground" />}
+              {icon ?? <FileIcon size={16} className="size-4 text-muted-foreground" />}
             </FileTreeIcon>
             <FileTreeName>{name}</FileTreeName>
           </>

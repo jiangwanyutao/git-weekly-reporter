@@ -9,13 +9,13 @@ import {
 import { cn } from "@/lib/utils";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import {
-  CheckCircleIcon,
   ChevronDownIcon,
+  CircleCheckIcon,
   CircleIcon,
+  CircleXIcon,
   ClockIcon,
   WrenchIcon,
-  XCircleIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import type { ComponentProps, ReactNode } from "react";
 import { isValidElement } from "react";
 import { CodeBlock } from "./code-block";
@@ -59,16 +59,16 @@ export const getStatusBadge = (status: ToolPart["state"] | string) => {
   };
 
   const icons: Record<string, ReactNode> = {
-    "input-streaming": <CircleIcon className="size-4" />,
-    "input-available": <ClockIcon className="size-4 animate-pulse" />,
-    "approval-requested": <ClockIcon className="size-4 text-yellow-600" />,
-    "approval-responded": <CheckCircleIcon className="size-4 text-blue-600" />,
-    "output-available": <CheckCircleIcon className="size-4 text-green-600" />,
-    "output-error": <XCircleIcon className="size-4 text-red-600" />,
-    "output-denied": <XCircleIcon className="size-4 text-orange-600" />,
-    "running": <ClockIcon className="size-4 animate-pulse" />,
-    "completed": <CheckCircleIcon className="size-4 text-green-600" />,
-    "failed": <XCircleIcon className="size-4 text-red-600" />,
+    "input-streaming": <CircleIcon size={16} className="size-4" />,
+    "input-available": <ClockIcon size={16} className="size-4 animate-pulse" />,
+    "approval-requested": <ClockIcon size={16} className="size-4 text-yellow-600" />,
+    "approval-responded": <CircleCheckIcon size={16} className="size-4 text-blue-600" />,
+    "output-available": <CircleCheckIcon size={16} className="size-4 text-green-600" />,
+    "output-error": <CircleXIcon size={16} className="size-4 text-red-600" />,
+    "output-denied": <CircleXIcon size={16} className="size-4 text-orange-600" />,
+    "running": <ClockIcon size={16} className="size-4 animate-pulse" />,
+    "completed": <CircleCheckIcon size={16} className="size-4 text-green-600" />,
+    "failed": <CircleXIcon size={16} className="size-4 text-red-600" />,
   };
 
   return (
@@ -99,11 +99,11 @@ export const ToolHeader = ({
       {...props}
     >
       <div className="flex items-center gap-2">
-        <WrenchIcon className="size-4 text-muted-foreground" />
+        <WrenchIcon size={16} className="size-4 text-muted-foreground" />
         <span className="font-medium text-sm">{title ?? derivedName}</span>
         {getStatusBadge(state)}
       </div>
-      <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      <ChevronDownIcon size={16} className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
     </CollapsibleTrigger>
   );
 };

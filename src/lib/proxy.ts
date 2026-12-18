@@ -3,6 +3,22 @@ import type { AppSettings } from '@/types';
 // Clash Verge 默认端口
 export const DEFAULT_PROXY_URL = 'http://127.0.0.1:7897';
 
+const PROXY_URL_RE = /^(https?):\/\/([^\s/:?#]+):(\d{1,5})\/?$/i;
+
+// 校验代理地址格式：仅允许 http 或 https://主机:端口，端口 1-65535；合法返回 null
+export function validateProxyUrl(raw: string): string | null {
+  const value = raw.trim();
+  const match = value.match(PROXY_URL_RE);
+  if (!match) {
+    return '格式应为 http://主机:端口，例如 http://127.0.0.1:7897';
+  }
+  const port = Number(match[3]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return '端口号需在 1-65535 之间';
+  }
+  return null;
+}
+
 type ProxySettings = Pick<AppSettings, 'proxyEnabled' | 'proxyUrl'>;
 
 // 归一化代理地址：留空返回 undefined；无协议则补 http://

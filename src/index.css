@@ -144,3 +144,412 @@
     @apply text-foreground font-semibold;
   }
 }
+
+@layer utilities {
+  /* 隐藏滚动条但保留滚轮、触控板和键盘滚动能力 */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+/* 标题栏高 40px（h-10），顶部提示框下移到标题栏下方并留 8px 间距 */
+:root .tst-viewport[data-position^='top'] .tst-slot {
+  top: calc(40px + 8px + env(safe-area-inset-top, 0px));
+}
+
+/* 设置页专用配色变量（不改动全局主题变量；浅色白色背景，深色沿用 --background） */
+:root {
+  --sp-bg: #ffffff;
+  --sp-surface: #ffffff;
+  --sp-surface-2: #f9f8ff;
+  --sp-sunken: #efedff;
+  --sp-line: #e3e0fa;
+  --sp-line-2: #cfcaf5;
+  --sp-ink: #1b1838;
+  --sp-ink-2: #47427a;
+  --sp-ink-3: #625d93;
+  --sp-primary: #5b4ef5;
+  --sp-primary-hover: #4c3fe6;
+  --sp-primary-ink: #4335e0;
+  --sp-primary-soft: #ecebff;
+  --sp-on-primary: #ffffff;
+  --sp-ok: #137a3b;
+  --sp-ok-soft: #e2f6e9;
+  --sp-bad: #c22b3c;
+  --sp-bad-soft: #fdebef;
+  --sp-warn: #9a5300;
+  --sp-warn-soft: #fff2dc;
+  --sp-ring: 0 0 0 3px rgb(91 78 245 / 0.22);
+  --sp-shadow: 0 1px 2px rgb(40 30 120 / 0.06), 0 6px 20px rgb(40 30 120 / 0.06);
+  --sp-shadow-lg: 0 12px 40px rgb(30 20 100 / 0.18);
+  --sp-t0b: #ecebff;
+  --sp-t0f: #4335e0;
+  --sp-t1b: #dff5ea;
+  --sp-t1f: #0d6e4a;
+  --sp-t2b: #ffeedd;
+  --sp-t2f: #9a4a06;
+  --sp-t3b: #fde6ef;
+  --sp-t3f: #a5235a;
+  --sp-t4b: #e2effd;
+  --sp-t4f: #1d5ba3;
+  --sp-t5b: #efe6fe;
+  --sp-t5f: #6a2fc0;
+}
+
+.dark {
+  --sp-bg: hsl(var(--background));
+  --sp-surface: #181b22;
+  --sp-surface-2: #1d2029;
+  --sp-sunken: #22262f;
+  --sp-line: #272b36;
+  --sp-line-2: #363b4a;
+  --sp-ink: #eef0f6;
+  --sp-ink-2: #c3c8d6;
+  --sp-ink-3: #9ba1b4;
+  --sp-primary: #7468ff;
+  --sp-primary-hover: #8378ff;
+  --sp-primary-ink: #aaa3ff;
+  --sp-primary-soft: #2a2566;
+  --sp-on-primary: #ffffff;
+  --sp-ok: #5ee08f;
+  --sp-ok-soft: #133524;
+  --sp-bad: #ff8593;
+  --sp-bad-soft: #3d1626;
+  --sp-warn: #ffc35a;
+  --sp-warn-soft: #3a2a0e;
+  --sp-ring: 0 0 0 3px rgb(116 104 255 / 0.35);
+  --sp-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+  --sp-shadow-lg: 0 12px 40px rgb(0 0 0 / 0.5);
+  --sp-t0b: #2a2566;
+  --sp-t0f: #b4adff;
+  --sp-t1b: #123a2c;
+  --sp-t1f: #6fe0b1;
+  --sp-t2b: #3d2a12;
+  --sp-t2f: #ffbe72;
+  --sp-t3b: #3d1830;
+  --sp-t3f: #ff9cc6;
+  --sp-t4b: #132f4f;
+  --sp-t4f: #8cc4ff;
+  --sp-t5b: #2e1c52;
+  --sp-t5f: #cfa8ff;
+}
+
+/* Agent 模式设计令牌（取自 ai-weekly-design-v2.html，浅色/深色独立命名避免影响经典模式） */
+:root {
+  --ag-font: "SF Pro Text", -apple-system, "Segoe UI Variable Text", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ag-serif: "Anthropic Serif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --ag-font-display: "SF Pro Display", -apple-system, "Segoe UI Variable Display", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ag-mono: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --ag-canopy: #ff6233;
+  --ag-canopy-hi: #ff8f61;
+  --ag-canopy-deep: #e34a1c;
+  --ag-canopy-soft: rgba(255, 98, 51, 0.12);
+  --ag-action: #c93c12;
+  --ag-action-hover: #a8320f;
+  --ag-accent-text: #b33a10;
+  --ag-sky: #5e9bff;
+  --ag-hold: #f2a600;
+  --ag-hold-deep: #8f5a00;
+  --ag-cutaway: #e3365a;
+  --ag-cutaway-text: #c4264a;
+  --ag-landed: #1fa971;
+  --ag-ok-text: #137a50;
+
+  --ag-ink: #15171c;
+  --ag-ink2: #5a606c;
+  --ag-ink3: #686d78;
+  --ag-hair: rgba(21, 23, 28, 0.1);
+  --ag-hair-strong: rgba(21, 23, 28, 0.16);
+  --ag-surface: #ffffff;
+  --ag-sunken: #f2f3f5;
+  --ag-card: #f6f7f9;
+  --ag-card-on: #fff3ee;
+  --ag-wash: rgba(21, 23, 28, 0.05);
+  --ag-tint: rgba(255, 255, 255, 0.72);
+  --ag-shadow: 0 8px 28px rgba(21, 23, 28, 0.1), 0 1px 3px rgba(21, 23, 28, 0.06);
+}
+
+.dark {
+  --ag-canopy: #ff7246;
+  --ag-canopy-hi: #ff9c73;
+  --ag-canopy-deep: #f0582b;
+  --ag-canopy-soft: rgba(255, 114, 70, 0.16);
+  --ag-accent-text: #ff9a78;
+  --ag-sky: #7eafff;
+  --ag-hold: #ffbb2e;
+  --ag-hold-deep: #ffc64d;
+  --ag-cutaway: #ff5577;
+  --ag-cutaway-text: #ff7790;
+  --ag-landed: #38c98b;
+  --ag-ok-text: #4fd39a;
+
+  --ag-ink: #f3f4f7;
+  --ag-ink2: #a4a9b5;
+  --ag-ink3: #8b909c;
+  --ag-hair: rgba(255, 255, 255, 0.09);
+  --ag-hair-strong: rgba(255, 255, 255, 0.16);
+  --ag-surface: #1d1f26;
+  --ag-sunken: #15171c;
+  --ag-card: #22252d;
+  --ag-card-on: #3a2620;
+  --ag-wash: rgba(255, 255, 255, 0.06);
+  --ag-tint: rgba(30, 32, 40, 0.78);
+  --ag-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+@keyframes ag-breathe {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes ag-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes ag-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@keyframes ag-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.ag-drop {
+  border-radius: 50% 50% 50% 4px;
+  transform: rotate(-45deg);
+  background: linear-gradient(135deg, var(--ag-canopy-hi), var(--ag-canopy), var(--ag-canopy-deep));
+  flex: none;
+}
+
+.ag-breathe {
+  animation: ag-breathe 3.6s ease-in-out infinite;
+}
+
+.ag-rise {
+  animation: ag-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ag-pop {
+  animation: ag-pop 0.24s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+
+.ag-shimmer {
+  background: linear-gradient(90deg, var(--ag-ink3) 0%, var(--ag-ink3) 40%, var(--ag-ink) 50%, var(--ag-ink3) 60%, var(--ag-ink3) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ag-sweep 1.5s linear infinite;
+}
+
+.ag-cite:hover .ag-cite-card,
+.ag-cite:focus .ag-cite-card {
+  display: block;
+}
+
+.ag-ctx:hover .ag-ctx-card,
+.ag-ctx:focus-within .ag-ctx-card {
+  display: block;
+}
+
+/* ========== 小窗口响应式布局规则（容器查询 + 媒体查询） ========== */
+
+/* 仪表盘周报预览列：1200×700 默认下保持单行（模型 >=130px、模板 <=150px、主按钮同行），
+   仅在预览列自身宽 < 520px（例如拖动分隔条变窄）时拆成两行，主按钮始终留在第一行右侧 */
+.dash-preview-pane {
+  container-type: inline-size;
+  container-name: dash-preview;
+}
+
+.dash-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+}
+
+.dash-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dash-preview-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dash-preview-selects {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dash-preview-primary {
+  flex: none;
+}
+
+@container dash-preview (max-width: 519px) {
+  .dash-preview-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .dash-preview-title {
+    order: 1;
+    flex: 1 1 160px;
+  }
+  .dash-preview-controls {
+    display: contents;
+  }
+  .dash-preview-primary {
+    order: 2;
+    margin-left: auto;
+  }
+  .dash-preview-selects {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .dash-preview-selects > button {
+    flex: 1 1 0;
+    max-width: 240px;
+    height: 32px;
+  }
+}
+
+/* 设置页右侧内容区：使用容器查询，无论处于经典模式还是 Agent 嵌入态都按自身宽度自适应 */
+.sp-content-scroll {
+  container-type: inline-size;
+  container-name: sp-content;
+}
+
+@container sp-content (max-width: 780px) {
+  .sp-projects-toolbar .sp-proj-search {
+    width: auto;
+    flex: 1 1 180px;
+    max-width: 260px;
+  }
+  .sp-projects-toolbar .sp-proj-author {
+    margin-left: 0;
+  }
+  .sp-projects-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .sp-models-grid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 12px;
+  }
+  .sp-model-card {
+    aspect-ratio: auto;
+    min-height: 204px;
+    padding: 16px;
+  }
+  .sp-prompts-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .sp-prompt-detail {
+    padding: 16px 18px;
+    min-height: 460px;
+  }
+  .sp-prompt-detail-head {
+    flex-wrap: wrap;
+  }
+  .sp-prompt-detail-acts {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+}
+
+@container sp-content (max-width: 660px) {
+  .sp-mcp-tool-row {
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@container sp-content (max-width: 560px) {
+  .sp-prompts-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-prompts-list {
+    position: static;
+  }
+}
+
+/* Agent 首页在较矮窗口（<= 650px，如 1024×640、960×600）下收紧垂直留白 */
+@media (max-height: 650px) {
+  .ag-home-responsive {
+    justify-content: flex-start;
+    padding-top: 18px;
+    padding-bottom: 24px;
+  }
+  .ag-home-responsive .ag-home-greet {
+    font-size: 28px;
+  }
+  .ag-home-responsive .ag-home-sub {
+    margin-bottom: 18px;
+  }
+  .ag-home-responsive .ag-home-suggestions {
+    margin-top: 14px;
+  }
+  .ag-home-responsive .ag-home-stats {
+    margin-top: 18px;
+  }
+}
+
+/* 历史周报详情头部容器查询：小窗口（如 960×600）下按钮行保持单行不溢出，空间不足时只显示图标 */
+.hist-detail-container {
+  container-type: inline-size;
+  container-name: hist-detail;
+}
+
+@container hist-detail (max-width: 560px) {
+  .hist-actions-agent .hist-btn-label {
+    display: none;
+  }
+  .hist-actions-agent .hist-act-btn {
+    padding-left: 0;
+    padding-right: 0;
+    width: 28px;
+  }
+}
+
+@container hist-detail (max-width: 530px) {
+  .hist-actions-classic .hist-btn-label {
+    display: none;
+  }
+  .hist-actions-classic .hist-act-btn-classic {
+    padding-left: 0;
+    padding-right: 0;
+    width: 32px;
+  }
+}

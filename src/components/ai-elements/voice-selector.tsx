@@ -21,17 +21,16 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
-  CircleSmallIcon,
+  CircleIcon,
   LoaderCircleIcon,
   MarsIcon,
-  MarsStrokeIcon,
-  NonBinaryIcon,
   PauseIcon,
   PlayIcon,
-  TransgenderIcon,
-  VenusAndMarsIcon,
+  UserIcon,
+  UserRoundIcon,
+  UsersIcon,
   VenusIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 
@@ -198,25 +197,25 @@ export const VoiceSelectorGender = ({
 
   switch (value) {
     case "male":
-      icon = <MarsIcon className="size-4" />;
+      icon = <MarsIcon size={16} className="size-4" />;
       break;
     case "female":
-      icon = <VenusIcon className="size-4" />;
+      icon = <VenusIcon size={16} className="size-4" />;
       break;
     case "transgender":
-      icon = <TransgenderIcon className="size-4" />;
+      icon = <UserRoundIcon size={16} className="size-4" />;
       break;
     case "androgyne":
-      icon = <MarsStrokeIcon className="size-4" />;
+      icon = <MarsIcon size={16} className="size-4" />;
       break;
     case "non-binary":
-      icon = <NonBinaryIcon className="size-4" />;
+      icon = <UserIcon size={16} className="size-4" />;
       break;
     case "intersex":
-      icon = <VenusAndMarsIcon className="size-4" />;
+      icon = <UsersIcon size={16} className="size-4" />;
       break;
     default:
-      icon = <CircleSmallIcon className="size-4" />;
+      icon = <CircleIcon size={16} className="size-4" />;
   }
 
   return (
@@ -454,12 +453,12 @@ export const VoiceSelectorPreview = ({
     onPlay?.();
   };
 
-  let icon = <PlayIcon className="size-3" />;
+  let icon = <PlayIcon size={12} className="size-3" />;
 
   if (loading) {
-    icon = <LoaderCircleIcon className="size-3 animate-spin" />;
+    icon = <LoaderCircleIcon size={12} className="size-3 animate-spin" />;
   } else if (playing) {
-    icon = <PauseIcon className="size-3" />;
+    icon = <PauseIcon size={12} className="size-3" />;
   }
 
   return (

@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { invoke } from '@tauri-apps/api/core';
 import { AppSettings, Report } from '@/types';
 import { activeProxy } from '@/lib/proxy';
+import { parseNotionPageId } from '@/lib/notion-page-id';
 
 const RICH_TEXT_LIMIT = 1800;
 // Notion 单次请求最多 100 个 children，这里不再前端截断内容，
@@ -295,26 +296,7 @@ function parseMarkdownToBlocks(markdown: string): Array<Record<string, unknown>>
 }
 
 function normalizeNotionPageId(raw: string): string {
-  const input = raw.trim();
-  if (!input) {
-    throw new Error('Notion 目标页面 ID 为空');
-  }
-
-  const uuidMatch = input.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/);
-  if (uuidMatch) {
-    return uuidMatch[0].toLowerCase();
-  }
-
-  const compactMatch = input.match(/[0-9a-fA-F]{32}/);
-  const compact = compactMatch ? compactMatch[0].toLowerCase() : input.replace(/-/g, '').toLowerCase();
-  if (!/^[0-9a-f]{32}$/.test(compact)) {
-    throw new Error('Notion 页面 ID 格式无效，请粘贴页面 URL 或 32 位 Page ID');
-  }
-
-  return compact.replace(
-    /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/,
-    '$1-$2-$3-$4-$5'
-  );
+  return parseNotionPageId(raw);
 }
 
 function splitByLength(text: string, maxLength: number): string[] {
@@ -402,5 +384,39 @@ export async function syncReportToNotion(
       throw new Error('Notion 请求失败: 网络不可达，请检查网络/代理（部分网络环境无法直连 Notion）');
     }
     throw new Error(message || 'Notion 请求失败: 网络异常，请检查网络或代理设置');
+  }
+}
+
+export interface NotionVerifyResult {
+  id: string;
+  title: string;
+}
+
+// 验证 Notion Token 和目标父页面是否可读可访问，返回页面 ID 和标题
+export async function verifyNotionConnection(params: {
+  token: string;
+  parentPage: string;
+  proxyUrl?: string;
+}): Promise<NotionVerifyResult> {
+  const token = params.token.trim();
+  if (!token) {
+    throw new Error('请先填写 Integration Token');
+  }
+  const pageId = parseNotionPageId(params.parentPage);
+
+  if (!isTauri) {
+    throw new Error('Web 模式受 Notion CORS 限制，请使用桌面客户端验证连接');
+  }
+
+  try {
+    return await invoke<NotionVerifyResult>('verify_notion_page', {
+      token,
+      pageId,
+      proxyUrl: params.proxyUrl ?? null,
+    });
+  } catch (error) {
+    console.error('Notion 连接验证失败:', error);
+    const message = error instanceof Error ? error.message : String(error || 'Notion 验证失败');
+    throw new Error(message);
   }
 }

@@ -12,8 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { toast } from '@/hooks/use-toast';
-import { DownloadSimpleIcon, ArrowsClockwiseIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { toast } from '@yusufceng1z/ding-react';
+import { DownloadIcon, RefreshCwIcon, CircleCheckIcon, CircleXIcon } from '@animateicons/react/lucide';
 
 type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error';
 
@@ -47,7 +47,7 @@ export function useUpdateDialog() {
         setState(prev => ({ ...prev, status: 'available', found }));
       } else {
         setState(prev => ({ ...prev, status: 'idle' }));
-        toast({ title: '检查更新', description: '当前已是最新版本' });
+        toast.info('检查更新', { description: '当前已是最新版本' });
         setOpen(false);
       }
     } catch (error: any) {
@@ -135,10 +135,8 @@ export function useUpdateDialog() {
       await relaunch();
     } catch (error) {
       console.error(error);
-      toast({
-        title: '重启失败',
+      toast.error('重启失败', {
         description: '请手动关闭并重新打开应用',
-        variant: 'destructive'
       });
     }
   };
@@ -174,31 +172,31 @@ export function useUpdateDialog() {
           <DialogTitle className="flex items-center gap-2">
             {state.status === 'checking' && (
               <>
-                <ArrowsClockwiseIcon size={20} className="animate-spin" />
+                <RefreshCwIcon size={20} className="animate-spin" />
                 检查更新中...
               </>
             )}
             {state.status === 'available' && (
               <>
-                <DownloadSimpleIcon size={20} />
+                <DownloadIcon size={20} />
                 发现新版本
               </>
             )}
             {state.status === 'downloading' && (
               <>
-                <DownloadSimpleIcon size={20} className="animate-pulse" />
+                <DownloadIcon size={20} className="animate-pulse" />
                 正在下载更新
               </>
             )}
             {state.status === 'ready' && (
               <>
-                <CheckCircleIcon size={20} weight="fill" className="text-success" />
+                <CircleCheckIcon size={20} className="text-success" />
                 更新已就绪
               </>
             )}
             {state.status === 'error' && (
               <>
-                <XCircleIcon size={20} weight="fill" className="text-destructive" />
+                <CircleXIcon size={20} className="text-destructive" />
                 更新失败
               </>
             )}
@@ -242,14 +240,14 @@ export function useUpdateDialog() {
                 稍后再说
               </Button>
               <Button onClick={startDownload}>
-                <DownloadSimpleIcon size={16} />
+                <DownloadIcon size={16} />
                 立即更新
               </Button>
             </>
           )}
           {state.status === 'ready' && (
             <Button onClick={handleRelaunch}>
-              <ArrowsClockwiseIcon size={16} />
+              <RefreshCwIcon size={16} />
               重启应用
             </Button>
           )}

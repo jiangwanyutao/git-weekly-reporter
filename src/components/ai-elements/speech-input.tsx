@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { LoaderIcon, MicIcon, SquareIcon } from "lucide-react";
+import { LoaderIcon, MicIcon, SquareIcon } from "@animateicons/react/lucide";
 import {
   type ComponentProps,
   useCallback,
@@ -291,9 +291,9 @@ export const SpeechInput = ({
         onClick={toggleListening}
         {...props}
       >
-        {isProcessing && <LoaderIcon className="size-4 animate-spin" />}
-        {!isProcessing && isListening && <SquareIcon className="size-4" />}
-        {!(isProcessing || isListening) && <MicIcon className="size-4" />}
+        {isProcessing && <LoaderIcon size={16} className="size-4 animate-spin" />}
+        {!isProcessing && isListening && <SquareIcon size={16} className="size-4" />}
+        {!(isProcessing || isListening) && <MicIcon size={16} className="size-4" />}
       </Button>
     </div>
   );

@@ -27,6 +27,12 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tauri-plugin-fs = "2"
 tauri-plugin-process = "2"
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = "0.8"
+tokio = { version = "1", features = ["net", "sync", "time", "rt-multi-thread"] }
+tokio-util = "0.7"
+local-ip-address = "0.6"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

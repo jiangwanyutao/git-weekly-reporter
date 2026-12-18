@@ -12,10 +12,10 @@ import {
   CheckIcon,
   CopyIcon,
   FileIcon,
-  GitCommitIcon,
+  GitCommitHorizontalIcon,
   MinusIcon,
   PlusIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import {
   type ComponentProps,
   type HTMLAttributes,
@@ -62,7 +62,7 @@ export const CommitHash = ({
   ...props
 }: CommitHashProps) => (
   <span className={cn("font-mono text-xs", className)} {...props}>
-    <GitCommitIcon className="mr-1 inline-block size-3" />
+    <GitCommitHorizontalIcon size={12} className="mr-1 inline-flex size-3 align-middle" />
     {children}
   </span>
 );
@@ -354,6 +354,7 @@ export const CommitFileIcon = ({
   ...props
 }: CommitFileIconProps) => (
   <FileIcon
+    size={14}
     className={cn("size-3.5 shrink-0 text-muted-foreground", className)}
     {...props}
   />
@@ -410,7 +411,7 @@ export const CommitFileAdditions = ({
     >
       {children ?? (
         <>
-          <PlusIcon className="inline-block size-3" />
+          <PlusIcon size={12} className="inline-flex size-3 align-middle" />
           {count}
         </>
       )}
@@ -439,7 +440,7 @@ export const CommitFileDeletions = ({
     >
       {children ?? (
         <>
-          <MinusIcon className="inline-block size-3" />
+          <MinusIcon size={12} className="inline-flex size-3 align-middle" />
           {count}
         </>
       )}

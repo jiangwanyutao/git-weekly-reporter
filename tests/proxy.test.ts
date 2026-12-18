@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PROXY_URL,
   activeProxy,
+  validateProxyUrl,
   updateCheckRoutes,
   downloadRoutes,
   withRouteFallback,
@@ -89,4 +90,19 @@ test('下载：检测是靠代理兜底才成功的，下载直接先走代理�
 test('下载：开启代理时同样先走代理，再直连', () => {
   const on = { proxyEnabled: true, proxyUrl: 'http://127.0.0.1:1080' };
   assert.deepEqual(downloadRoutes(on, 'http://127.0.0.1:1080'), ['http://127.0.0.1:1080', undefined]);
+});
+
+test('validateProxyUrl 只接受 http/https://主机:端口 且端口在 1-65535 之间', () => {
+  assert.equal(validateProxyUrl('http://127.0.0.1:7897'), null);
+  assert.equal(validateProxyUrl('https://proxy.example.com:8443'), null);
+  assert.equal(validateProxyUrl('http://localhost:1/'), null);
+  assert.equal(validateProxyUrl('http://127.0.0.1:65535'), null);
+
+  assert.equal(validateProxyUrl(''), '格式应为 http://主机:端口，例如 http://127.0.0.1:7897');
+  assert.equal(validateProxyUrl('127.0.0.1:7897'), '格式应为 http://主机:端口，例如 http://127.0.0.1:7897');
+  assert.equal(validateProxyUrl('socks5://127.0.0.1:7897'), '格式应为 http://主机:端口，例如 http://127.0.0.1:7897');
+  assert.equal(validateProxyUrl('socks5h://127.0.0.1:7897'), '格式应为 http://主机:端口，例如 http://127.0.0.1:7897');
+  assert.equal(validateProxyUrl('http://127.0.0.1:7897/path'), '格式应为 http://主机:端口，例如 http://127.0.0.1:7897');
+  assert.equal(validateProxyUrl('http://127.0.0.1:0'), '端口号需在 1-65535 之间');
+  assert.equal(validateProxyUrl('http://127.0.0.1:65536'), '端口号需在 1-65535 之间');
 });

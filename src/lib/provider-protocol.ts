@@ -24,7 +24,7 @@ export function buildEndpoint(provider: ModelProvider, stream = false): string {
 
 export function buildRequestBody(
   protocol: ProviderProtocol, model: string, prompt: string, stream: boolean,
-  maxTokens = stream ? 32768 : 64,
+  maxTokens = stream ? 32768 : 64, disableThinking = false,
 ): Record<string, unknown> {
   const temperature = stream ? 0.3 : 1.0;
   if (protocol === 'gemini') return {
@@ -41,6 +41,8 @@ export function buildRequestBody(
   };
   if (protocol === 'glm') body.thinking = { type: 'enabled' };
   if (protocol === 'minimax') body.reasoning_split = true;
+  // 智谱、火山方舟、DeepSeek 都认这个字段；MiniMax M2 系列会忽略它，M3 起生效
+  if (disableThinking && protocol !== 'anthropic') body.thinking = { type: 'disabled' };
   return body;
 }
 

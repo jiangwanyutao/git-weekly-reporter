@@ -6,6 +6,7 @@ import {
   CUSTOM_TEMPLATE_ID,
   DEFAULT_TEMPLATE_ID,
   DEFAULT_PROMPT,
+  RD4_WEEKLY_TEMPLATE_ID,
   isUserTemplateId,
   findAnyTemplate,
   validateTemplateName,
@@ -190,4 +191,44 @@ test('逐个功能点写：模板可以被选中，重启后仍保持选中并�
   const restored = resolvePromptTemplate({ ...s, promptTemplate: '旧内容' });
   assert.equal(restored.promptTemplateId, 'few-commits');
   assert.equal(restored.promptTemplate, PROMPT_TEMPLATES.find((t) => t.id === 'few-commits')!.content);
+});
+
+test('研发四组周报模板：按钉钉四字段输出、含四分之一到二分之一条目规则，且不改变默认模板', () => {
+  const tpl = PROMPT_TEMPLATES.find((t) => t.id === RD4_WEEKLY_TEMPLATE_ID);
+  assert.ok(tpl, '缺少 rd4-weekly 内置模板');
+  assert.equal(tpl.id, 'rd4-weekly');
+  assert.equal(tpl.name, '研发四组周报');
+  assert.match(tpl.description, /按钉钉研发四组周报的字段输出/);
+  assert.ok(hasCommitsVariable(tpl.content));
+
+  // 默认模板与已有内置模板顺序保持不变
+  assert.equal(DEFAULT_TEMPLATE_ID, 'feature-merge');
+  assert.equal(PROMPT_TEMPLATES[0].id, 'feature-merge');
+
+  // 钉钉研发四组周报 4 个字段、条目数控制与不编造数字要求
+  for (const required of [
+    '工作内容情况',
+    '项目耗时',
+    '下周工作简单说明',
+    '总工时',
+    '40 小时',
+    '继续处理',
+    '四分之一到二分之一',
+    '绝不编造数字',
+    'M 条不同改动',
+    '未标模块的改动',
+  ]) {
+    assert.ok(tpl.content.includes(required), `研发四组周报模板缺少关键要求：${required}`);
+  }
+
+  // 输出示例不再包含本周复盘/待补充栏目
+  assert.doesNotMatch(tpl.content, /\*\*本周复盘：\*\*/);
+  assert.doesNotMatch(tpl.content, /\*\*待补充：\*\*/);
+
+  // 可被正常选中并在升级时跟随代码更新
+  const s = selectTemplate(base, RD4_WEEKLY_TEMPLATE_ID);
+  assert.equal(s.promptTemplateId, RD4_WEEKLY_TEMPLATE_ID);
+  const restored = resolvePromptTemplate({ ...s, promptTemplate: '旧内容' });
+  assert.equal(restored.promptTemplateId, RD4_WEEKLY_TEMPLATE_ID);
+  assert.equal(restored.promptTemplate, tpl.content);
 });

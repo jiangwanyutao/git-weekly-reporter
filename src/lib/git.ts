@@ -8,7 +8,7 @@
  */
 import { Command } from '@tauri-apps/plugin-shell';
 import dayjs from 'dayjs';
-import { CommitLog, Project } from '@/types';
+import type { CommitLog, FileChange, Project } from '@/types';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -232,4 +232,71 @@ export async function getProjectAuthors(projectPath: string): Promise<string[]> 
     console.warn("Failed to get authors", e);
     return [];
   }
+}
+
+// 解析 `git show --numstat --format=` 输出并汇总每个文件的增删行数（纯函数）
+export function parseGitNumstat(stdout: string, projectName: string): FileChange[] {
+  const byPath = new Map<string, { added: number; deleted: number }>();
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split('\t');
+    if (parts.length < 3) continue;
+    const [addedRaw, deletedRaw, ...rest] = parts;
+    const filePath = rest.join('\t').trim();
+    if (!filePath) continue;
+    const added = addedRaw === '-' ? 0 : Number.parseInt(addedRaw, 10) || 0;
+    const deleted = deletedRaw === '-' ? 0 : Number.parseInt(deletedRaw, 10) || 0;
+    const prev = byPath.get(filePath);
+    if (prev) {
+      prev.added += added;
+      prev.deleted += deleted;
+    } else {
+      byPath.set(filePath, { added, deleted });
+    }
+  }
+  return Array.from(byPath.entries())
+    .map(([path, stats]) => ({
+      project: projectName,
+      path,
+      added: stats.added,
+      deleted: stats.deleted,
+      status: (stats.deleted === 0 && stats.added > 0
+        ? 'added'
+        : stats.added === 0 && stats.deleted > 0
+          ? 'deleted'
+          : 'modified') as FileChange['status'],
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+// 通过 `git show --numstat` 读取指定提交列表涉及的改动文件，供 Agent 右侧面板「涉及改动」使用
+export async function fetchCommitFileChanges(
+  project: Project,
+  hashes: string[],
+): Promise<FileChange[]> {
+  const projectName = project.alias || project.name;
+  const uniqueHashes = Array.from(new Set(hashes.map((h) => h.trim()).filter(Boolean))).slice(0, 80);
+  if (uniqueHashes.length === 0) return [];
+
+  if (!isTauri) {
+    return [
+      { project: projectName, path: 'src/auth/sso-login.ts', added: 182, deleted: 0, status: 'added' },
+      { project: projectName, path: 'src/auth/session.ts', added: 21, deleted: 8, status: 'modified' },
+    ];
+  }
+
+  const command = Command.create('git', [
+    '-C',
+    project.path,
+    'show',
+    '--numstat',
+    '--format=',
+    ...uniqueHashes,
+  ]);
+  const output = await command.execute();
+  if (output.code !== 0) {
+    throw new Error(`读取「${projectName}」改动文件失败：${output.stderr.trim() || `git 退出码 ${output.code}`}`);
+  }
+  return parseGitNumstat(output.stdout, projectName);
 }

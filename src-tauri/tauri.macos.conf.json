@@ -6,6 +6,8 @@
         "title": "AI周报",
         "width": 1200,
         "height": 700,
+        "minWidth": 960,
+        "minHeight": 600,
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

@@ -38,11 +38,11 @@ import type { ChatStatus, FileUIPart, SourceDocumentUIPart } from "ai";
 import {
   CornerDownLeftIcon,
   ImageIcon,
-  Loader2Icon,
+  LoaderCircleIcon,
   PlusIcon,
   SquareIcon,
   XIcon,
-} from "lucide-react";
+} from "@animateicons/react/lucide";
 import { nanoid } from "nanoid";
 import {
   type ChangeEvent,
@@ -316,7 +316,7 @@ export const PromptInputActionAddAttachments = ({
         attachments.openFileDialog();
       }}
     >
-      <ImageIcon className="mr-2 size-4" /> {label}
+      <ImageIcon size={16} className="mr-2 size-4" /> {label}
     </DropdownMenuItem>
   );
 };
@@ -985,7 +985,7 @@ export const PromptInputActionMenuTrigger = ({
 }: PromptInputActionMenuTriggerProps) => (
   <DropdownMenuTrigger asChild>
     <PromptInputButton className={className} {...props}>
-      {children ?? <PlusIcon className="size-4" />}
+      {children ?? <PlusIcon size={16} className="size-4" />}
     </PromptInputButton>
   </DropdownMenuTrigger>
 );
@@ -1030,14 +1030,14 @@ export const PromptInputSubmit = ({
 }: PromptInputSubmitProps) => {
   const isGenerating = status === "submitted" || status === "streaming";
 
-  let Icon = <CornerDownLeftIcon className="size-4" />;
+  let Icon = <CornerDownLeftIcon size={16} className="size-4" />;
 
   if (status === "submitted") {
-    Icon = <Loader2Icon className="size-4 animate-spin" />;
+    Icon = <LoaderCircleIcon size={16} className="size-4 animate-spin" />;
   } else if (status === "streaming") {
-    Icon = <SquareIcon className="size-4" />;
+    Icon = <SquareIcon size={16} className="size-4" />;
   } else if (status === "error") {
-    Icon = <XIcon className="size-4" />;
+    Icon = <XIcon size={16} className="size-4" />;
   }
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {

@@ -7,7 +7,7 @@ import { basename, planImport, type ImportCandidate } from '@/lib/project-import
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { toast } from '@/hooks/use-toast';
+import { toast } from '@yusufceng1z/ding-react';
 import { cn } from '@/lib/utils';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -35,7 +35,7 @@ export function useAddProjects({ onSingleAdded }: Options = {}) {
       if (!isTauri) {
         const mockPath = `C:\\Mock\\Project\\${Math.floor(Math.random() * 1000)}`;
         addOne(mockPath);
-        toast({ title: 'Mock项目已添加', description: mockPath });
+        toast.success('Mock项目已添加', { description: mockPath });
         return;
       }
       const selected = await open({ directory: true, multiple: false });
@@ -46,17 +46,17 @@ export function useAddProjects({ onSingleAdded }: Options = {}) {
       const plan = planImport(found, useAppStore.getState().projects.map((p) => p.path));
 
       if (plan.length === 0) {
-        toast({ title: '没有找到 Git 仓库', description: '该文件夹及其下一层子文件夹中都没有 Git 仓库', variant: 'destructive' });
+        toast.error('没有找到 Git 仓库', { description: '该文件夹及其下一层子文件夹中都没有 Git 仓库' });
         return;
       }
       if (plan.length === 1) {
         const [only] = plan;
         if (only.added) {
-          toast({ title: '项目已存在', description: only.path });
+          toast.warning('项目已存在', { description: only.path });
           return;
         }
         const project = addOne(only.path);
-        toast({ title: '项目已添加', description: only.path });
+        toast.success('项目已添加', { description: only.path });
         if (project) onSingleAdded?.(project);
         return;
       }
@@ -65,7 +65,7 @@ export function useAddProjects({ onSingleAdded }: Options = {}) {
       setChecked(new Set(plan.filter((c) => !c.added).map((c) => c.path)));
     } catch (err: any) {
       console.error(err);
-      toast({ title: '添加失败', description: err?.message || String(err) || '无法添加项目', variant: 'destructive' });
+      toast.error('添加失败', { description: err?.message || String(err) || '无法添加项目' });
     } finally {
       setScanning(false);
     }
@@ -92,11 +92,12 @@ export function useAddProjects({ onSingleAdded }: Options = {}) {
     }
     const skipped = candidates.length - checked.size;
     const details = [skipped > 0 && `跳过 ${skipped} 个`, failures.length > 0 && `失败 ${failures.join('；')}`].filter(Boolean).join('，');
-    toast({
-      title: `已导入 ${imported} 个项目`,
-      description: details || undefined,
-      variant: failures.length > 0 ? 'destructive' : undefined,
-    });
+    const toastOptions = details ? { description: details } : undefined;
+    if (failures.length > 0) {
+      toast.error(`已导入 ${imported} 个项目`, toastOptions);
+    } else {
+      toast.success(`已导入 ${imported} 个项目`, toastOptions);
+    }
     setCandidates(null);
   };
 
