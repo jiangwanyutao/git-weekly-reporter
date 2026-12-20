@@ -49,9 +49,13 @@ export interface CommitLog {
   branch?: string;
 }
 
+export type ReportKind = 'weekly' | 'monthly' | 'yearly';
+
 export interface Report {
   id: string;
   createdAt: number;
+  /** 报告类型：缺省按 weekly 处理（兼容历史数据） */
+  kind?: ReportKind;
   dateRange: {
     start: string;
     end: string;
@@ -62,6 +66,8 @@ export interface Report {
   projects?: string[]; // List of project names involved
   branches?: string[]; // List of branches involved
   totalCommits?: number;
+  /** 月度/年度总结所聚合的来源周报 ID 列表 */
+  sourceReportIds?: string[];
   // 外部 MCP 客户端写入的周报携带来源信息；应用内生成的不写该字段
   source?: {
     kind: 'mcp';
@@ -116,6 +122,8 @@ export interface AppSettings {
   authorName: string;
   providers: ModelProvider[];
   activeProviderId: string;
+  visionProviderId?: string; // 看图模型提供商 ID；缺省跟随当前在用提供商
+  visionModel?: string;      // 看图模型名覆盖；缺省使用所选提供商的模型
   promptTemplate: string;
   // 当前模板 id：内置模板 id / 自建模板 user-xxx / 'custom' 表示改过内置模板但没存成模板
   promptTemplateId?: string;

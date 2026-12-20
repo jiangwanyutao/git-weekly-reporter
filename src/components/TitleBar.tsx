@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  BotIcon,
+  LayoutPanelLeftIcon,
   MinusIcon,
   MoonIcon,
-  PanelLeftIcon,
   SquareIcon,
   SunIcon,
   XIcon,
@@ -113,7 +114,7 @@ export function TitleBar() {
                 : 'text-muted-foreground',
           )}
         >
-          <PanelLeftIcon size={13} />
+          <LayoutPanelLeftIcon size={13} />
           经典模式
         </button>
         <button
@@ -133,7 +134,7 @@ export function TitleBar() {
                 : 'text-muted-foreground',
           )}
         >
-          <span className="ag-drop h-[11px] w-[11px]" />
+          <BotIcon size={13} />
           Agent 模式
         </button>
       </div>

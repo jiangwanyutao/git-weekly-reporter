@@ -6,7 +6,10 @@ import dayjs from 'dayjs';
 import { estimateConversationContext, findConversationReportIds } from '@/lib/agent/conversations';
 import { getScheduleTriggerSlot } from '@/lib/agent/scheduler';
 import { fetchGitLogs, getProjectAuthors } from '@/lib/git';
+import { desktopClient, isTauriDesktop } from '@/lib/computer';
+import { getVisionProvider } from '@/lib/glm';
 import { syncReportToNotion } from '@/lib/notion';
+import { getReportKind } from '@/lib/period-summary';
 import { filterEnabledProjects } from '@/lib/projects';
 import { runReportGenerationPipeline } from '@/lib/report-generator';
 import { cn } from '@/lib/utils';
@@ -23,8 +26,8 @@ import type {
 import { AgentChatView } from './AgentChatView';
 import { AgentHistoryView } from './AgentHistoryView';
 import { AgentHome } from './AgentHome';
-import { AgentPromptDock } from './AgentPromptDock';
-import { AgentRightPanel } from './AgentRightPanel';
+import { AgentPromptDock, type ActiveDockPlan } from './AgentPromptDock';
+import { AgentRightPanel, type RightPanelTab } from './AgentRightPanel';
 import { AgentSidebar, type AgentViewId } from './AgentSidebar';
 import { useAgentExecutor } from './useAgentExecutor';
 
@@ -69,9 +72,15 @@ export function AgentShell() {
   const [panelOpen, setPanelOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth >= 1160,
   );
+  const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>('report');
   const [historyReportId, setHistoryReportId] = useState<string | null>(null);
   const [pendingDeleteConv, setPendingDeleteConv] = useState<AgentConversation | null>(null);
   const [deleteWithReports, setDeleteWithReports] = useState(false);
+  const [pendingDingTalkConfirm, setPendingDingTalkConfirm] = useState<{
+    reportId: string;
+    rangeLabel: string;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
   const [dockDraft, setDockDraft] = useState('');
   const [weekCommitCount, setWeekCommitCount] = useState<number | null>(null);
   const [activeProjectCount, setActiveProjectCount] = useState(0);
@@ -87,7 +96,21 @@ export function AgentShell() {
     thinkingLevel: 'off',
   }));
 
-  const executor = useAgentExecutor();
+  const executor = useAgentExecutor({
+    onReportGenerated: () => {
+      // 生成完周报后自动打开右侧面板并切换到「周报」tab
+      setPanelOpen(true);
+      setRightPanelTab('report');
+    },
+    requestDingTalkConfirm: (req) =>
+      new Promise<boolean>((resolve) => {
+        // 打开确认弹窗时立即预热后台桌面自动化进程，用户点确认时脚本已就绪
+        if (isTauriDesktop()) {
+          void desktopClient.warmup?.().catch(() => {});
+        }
+        setPendingDingTalkConfirm({ ...req, resolve });
+      }),
+  });
   const lastAutoSlotRef = useRef<string | null>(null);
   const lastScheduleErrorRef = useRef<string | null>(null);
 
@@ -195,7 +218,7 @@ export function AgentShell() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
         status: 'working',
-        statusText: 'Working · 定时后台生成',
+        statusText: '进行中 · 定时后台生成',
         contextConfig: {
           dateStart: range.start,
           dateEnd: range.end,
@@ -244,7 +267,7 @@ export function AgentShell() {
         updateConversation(convId, (c) => ({
           ...c,
           status: 'done',
-          statusText: 'Done',
+          statusText: '完成',
           reportId: res.report.id,
           commits: logs,
           messages: [
@@ -318,7 +341,7 @@ export function AgentShell() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
         status: 'working',
-        statusText: 'Working',
+        statusText: '进行中',
         contextConfig: { ...homeContext },
         messages: [],
       };
@@ -432,6 +455,20 @@ export function AgentShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, [pendingDeleteConv]);
 
+  useEffect(() => {
+    if (!pendingDingTalkConfirm) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        pendingDingTalkConfirm.resolve(false);
+        setPendingDingTalkConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingDingTalkConfirm]);
+
+  const visionProvider = useMemo(() => getVisionProvider(settings), [settings]);
+
   const handleRequestDeleteConversation = useCallback((conv: AgentConversation) => {
     setDeleteWithReports(false);
     setPendingDeleteConv(conv);
@@ -475,18 +512,37 @@ export function AgentShell() {
           ? 'bg-[rgba(227,54,90,.12)] text-[var(--ag-cutaway-text)]'
           : 'bg-[rgba(31,169,113,.14)] text-[var(--ag-ok-text)]';
 
+  const activeDockPlan = useMemo<ActiveDockPlan | null>(() => {
+    const msgs = activeConversation?.messages;
+    if (!msgs || msgs.length === 0) return null;
+    // 只在当前最新一轮助手消息存在多步计划（>= 2 步）时显示在输入框上方；进入下一轮自动消失
+    const last = msgs[msgs.length - 1];
+    if (last.role !== 'assistant' || !last.plan || last.plan.steps.length < 2) return null;
+    return {
+      messageId: last.id,
+      title: last.plan.title,
+      steps: last.plan.steps,
+      running: last.plan.running,
+    };
+  }, [activeConversation?.messages]);
+
   const showRightPanel = activeView === 'chat' && !showingHome && Boolean(activeConversation) && panelOpen;
   const chatHeaderTitle = showingHome || !activeConversation ? '新对话' : activeConversation.title;
   const chatStatusLabel = activeConversation
     ? activeConversation.statusText ||
       (activeConversation.status === 'working'
-        ? 'Working'
+        ? '进行中'
         : activeConversation.status === 'waiting'
-          ? 'Waiting for you'
+          ? '等待确认'
           : activeConversation.status === 'error'
-            ? 'Error'
-            : 'Done')
+            ? '失败'
+            : '完成')
     : '';
+
+  const weeklyReportCount = useMemo(
+    () => reports.filter((r) => getReportKind(r) === 'weekly').length,
+    [reports],
+  );
 
   return (
     <div
@@ -498,7 +554,7 @@ export function AgentShell() {
         showingHome={showingHome}
         conversations={conversations}
         activeConversationId={activeConversation?.id ?? null}
-        reportCount={reports.length}
+        reportCount={weeklyReportCount}
         settings={settings}
         collapsed={isNarrowSidebar}
         drawerOpen={sideDrawerOpen}
@@ -598,6 +654,9 @@ export function AgentShell() {
                     onEditUserMessage={(txt) => setDockDraft(txt)}
                     onRegenerate={handleRegenerate}
                     onSyncNotion={(rid) => void handleSyncNotionById(rid)}
+                    onFillDingTalk={(rid) =>
+                      void executor.runFillDingTalkForReport(activeConversation.id, rid)
+                    }
                     onFeedback={(msgId) =>
                       updateConversation(activeConversation.id, (c) => ({
                         ...c,
@@ -612,6 +671,10 @@ export function AgentShell() {
                     }
                     onPickSuggestion={(txt) => setDockDraft(txt)}
                     onViewReportDetail={handleOpenReportInHistory}
+                    onOpenReportInRightPanel={() => {
+                      setPanelOpen(true);
+                      setRightPanelTab('report');
+                    }}
                     onOpenReportInClassic={handleOpenReportInClassic}
                   />
 
@@ -620,6 +683,7 @@ export function AgentShell() {
                     thinkingLevel={activeConversation.contextConfig.thinkingLevel}
                     running={activeConversation.status === 'working'}
                     tokenEstimate={tokenEstimate}
+                    activePlan={activeDockPlan}
                     draftText={dockDraft}
                     onDraftChange={setDockDraft}
                     onChangeProvider={(providerId) => updateSettings({ activeProviderId: providerId })}
@@ -656,13 +720,78 @@ export function AgentShell() {
         <AgentRightPanel
           open={showRightPanel}
           overlay={isNarrowPanel}
+          activeTab={rightPanelTab}
+          onTabChange={setRightPanelTab}
           conversation={activeConversation}
           report={activeReport}
+          settings={settings}
           templateName={activeTemplateName}
           onClose={() => setPanelOpen(false)}
           onViewDetail={handleOpenReportInHistory}
+          onFillDingTalk={
+            activeConversation
+              ? (rid) => void executor.runFillDingTalkForReport(activeConversation.id, rid)
+              : undefined
+          }
         />
       </div>
+
+      {/* 自动填写钉钉周报前安全确认弹窗 */}
+      {pendingDingTalkConfirm && (
+        <div
+          data-dingtalk-confirm-modal
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              pendingDingTalkConfirm.resolve(false);
+              setPendingDingTalkConfirm(null);
+            }
+          }}
+          className="fixed inset-0 z-50 grid place-items-center bg-[rgba(15,17,22,.38)]"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="agent-dingtalk-confirm-title"
+            className="ag-pop w-[min(420px,calc(100vw-32px))] rounded-[10px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-[18px] pb-3.5 pt-[18px] shadow-[var(--ag-shadow)]"
+          >
+            <b id="agent-dingtalk-confirm-title" className="text-sm font-semibold text-[var(--ag-ink)]">
+              自动填写钉钉周报
+            </b>
+            <p className="mb-2 mt-1.5 text-[13px] leading-relaxed text-[var(--ag-ink)]">
+              即将操作钉钉窗口，期间请不要动键鼠，不会提交。
+            </p>
+            <p className="mb-4 text-xs text-[var(--ag-ink3)]">
+              周报周期：{pendingDingTalkConfirm.rangeLabel}
+              {visionProvider ? ` · 看图模型：${visionProvider.name} (${visionProvider.model})` : ''}
+              ；执行过程中随时可点击底部停止按钮中断。
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                data-dingtalk-confirm-cancel
+                onClick={() => {
+                  pendingDingTalkConfirm.resolve(false);
+                  setPendingDingTalkConfirm(null);
+                }}
+                className="inline-flex h-7 items-center rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 text-xs font-semibold text-[var(--ag-ink)] hover:bg-[var(--ag-card)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-dingtalk-confirm-ok
+                onClick={() => {
+                  pendingDingTalkConfirm.resolve(true);
+                  setPendingDingTalkConfirm(null);
+                }}
+                className="inline-flex h-7 items-center rounded-[7px] bg-[var(--ag-action)] px-3 text-xs font-semibold text-white hover:bg-[var(--ag-action-hover)]"
+              >
+                开始填写
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 删除对话确认弹窗 */}
       {pendingDeleteConv && (

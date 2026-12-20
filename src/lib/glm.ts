@@ -10,6 +10,17 @@ export function getActiveProvider(settings: AppSettings): ModelProvider | undefi
   return list.find((p) => p.id === settings.activeProviderId) ?? list[0];
 }
 
+// 从设置中取出看图模型提供商（缺省跟随当前在用提供商与模型）
+export function getVisionProvider(settings: AppSettings): ModelProvider | undefined {
+  const list = settings.providers || [];
+  const base =
+    (settings.visionProviderId ? list.find((p) => p.id === settings.visionProviderId) : undefined) ??
+    getActiveProvider(settings);
+  if (!base) return undefined;
+  const customModel = settings.visionModel?.trim();
+  return customModel ? { ...base, model: customModel } : base;
+}
+
 // 拼接发给大模型的周报用户提示词（应用内生成与 MCP build_report_prompt 共用，确保逐字一致）
 export function buildReportUserPrompt(
   promptTemplate: string,
@@ -147,12 +158,16 @@ export async function testModelConnection(settings: AppSettings): Promise<{
   return { providerName: name, model };
 }
 
-// 通用流式文本生成（支持全部 6 种协议，复用同一套 SSE 解析、思考流与防打转护栏）
+// 通用流式文本生成（支持全部 6 种协议及可选多模态图片输入，复用同一套 SSE 解析、思考流与防打转护栏）
 export async function streamModelText(
   settings: AppSettings,
   userPrompt: string,
   options?: {
     maxTokens?: number;
+    images?: string[];
+    provider?: ModelProvider;
+    useVisionModel?: boolean;
+    disableThinking?: boolean;
     onStream?: (chunk: string) => void;
     onReasoning?: (chunk: string) => void;
     signal?: AbortSignal;
@@ -160,7 +175,9 @@ export async function streamModelText(
     mockResponse?: string;
   },
 ): Promise<{ content: string; reasoning: string }> {
-  const provider = getActiveProvider(settings);
+  const provider =
+    options?.provider ??
+    (options?.useVisionModel ? getVisionProvider(settings) : getActiveProvider(settings));
   if (!provider) {
     throw new Error("未配置任何模型提供商，请先在设置页添加");
   }
@@ -169,6 +186,7 @@ export async function streamModelText(
   const signal = options?.signal;
   const onStream = options?.onStream;
   const onReasoning = options?.onReasoning;
+  const disableThinking = options?.disableThinking ?? provider.disableThinking;
 
   if (apiKey === "MOCK") {
     const mockText = options?.mockResponse ?? '';
@@ -192,7 +210,7 @@ export async function streamModelText(
       apiKey,
       applyCustomBody(
         provider,
-        buildRequestBody(protocol, model, userPrompt, true, options?.maxTokens, provider.disableThinking),
+        buildRequestBody(protocol, model, userPrompt, true, options?.maxTokens, disableThinking, options?.images),
       ),
       signal,
       buildProviderHeaders(provider, sessionId),
@@ -414,4 +432,67 @@ ${markdown}`;
   if (!response.ok) throw await buildProviderError(response, provider.name, buildEndpoint(provider));
 
   return readResponseText(provider.protocol, await response.json()).trim();
+}
+
+// 非流式视觉/多模态调用（专用于看图定位等结构化短输出，默认使用「看图模型」配置）
+export async function callVisionModel(
+  settings: AppSettings,
+  prompt: string,
+  images: string[],
+  options?: {
+    provider?: ModelProvider;
+    maxTokens?: number;
+    disableThinking?: boolean;
+    jsonMode?: boolean;
+    signal?: AbortSignal;
+    sessionId?: string;
+  },
+): Promise<{ text: string; providerName: string; model: string }> {
+  if (!images.length) {
+    throw new Error('看图调用至少需要提供一张图片');
+  }
+  const provider = options?.provider ?? getVisionProvider(settings);
+  if (!provider) {
+    throw new Error('未配置看图模型提供商，请先在设置页添加');
+  }
+  validateProvider(provider);
+  const sessionId = options?.sessionId ?? crypto.randomUUID();
+  const autoDisableThinking =
+    provider.disableThinking ||
+    provider.protocol === 'glm' ||
+    (provider.protocol === 'openai' && /deepseek/i.test(provider.model));
+  const disableThinking = options?.disableThinking ?? autoDisableThinking;
+  const maxTokens = options?.maxTokens ?? 1536;
+  const endpoint = buildEndpoint(provider, false);
+  const baseBody = buildRequestBody(
+    provider.protocol,
+    provider.model,
+    prompt,
+    false,
+    maxTokens,
+    disableThinking,
+    images,
+  );
+  if (options?.jsonMode) {
+    if (provider.protocol === 'openai' || provider.protocol === 'glm') {
+      baseBody.temperature = 0.1;
+      if (provider.protocol === 'openai') {
+        baseBody.response_format = { type: 'json_object' };
+      }
+    }
+  }
+  const response = await requestModel(
+    endpoint,
+    provider.apiKey,
+    applyCustomBody(provider, baseBody),
+    options?.signal,
+    buildProviderHeaders(provider, sessionId),
+    'POST',
+    activeProxy(settings),
+  );
+  if (!response.ok) {
+    throw await buildProviderError(response, provider.name, endpoint);
+  }
+  const text = readResponseText(provider.protocol, await response.json()).trim();
+  return { text, providerName: provider.name, model: provider.model };
 }

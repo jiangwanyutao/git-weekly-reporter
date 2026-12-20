@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpIcon,
+  CheckIcon,
   ChevronDownIcon,
+  ListChecksIcon,
   MicIcon,
   PlusIcon,
   SquareIcon,
@@ -15,14 +17,23 @@ import type {
   AppSettings,
   ChatAttachment,
   ContextTokenEstimate,
+  PlanStepItem,
   ThinkingLevel,
 } from '@/types';
+
+export interface ActiveDockPlan {
+  messageId: string;
+  title: string;
+  steps: PlanStepItem[];
+  running: boolean;
+}
 
 interface AgentPromptDockProps {
   settings: AppSettings;
   thinkingLevel: ThinkingLevel;
   running: boolean;
   tokenEstimate: ContextTokenEstimate;
+  activePlan?: ActiveDockPlan | null;
   draftText: string;
   onDraftChange: (text: string) => void;
   onChangeProvider: (providerId: string) => void;
@@ -42,6 +53,7 @@ export function AgentPromptDock({
   thinkingLevel,
   running,
   tokenEstimate,
+  activePlan,
   draftText,
   onDraftChange,
   onChangeProvider,
@@ -52,9 +64,29 @@ export function AgentPromptDock({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [modelOpen, setModelOpen] = useState(false);
   const [listening, setListening] = useState(false);
+  const [planExpanded, setPlanExpanded] = useState(false);
+  const prevPlanRunningRef = useRef<boolean | undefined>(undefined);
+  const prevPlanMsgRef = useRef<string | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
+
+  // 新一轮多步计划开始时保持精简细条；全部步骤完成后自动收起
+  useEffect(() => {
+    if (!activePlan) {
+      setPlanExpanded(false);
+      prevPlanRunningRef.current = undefined;
+      prevPlanMsgRef.current = undefined;
+      return;
+    }
+    if (prevPlanMsgRef.current !== activePlan.messageId) {
+      setPlanExpanded(false);
+      prevPlanMsgRef.current = activePlan.messageId;
+    } else if (prevPlanRunningRef.current && !activePlan.running) {
+      setPlanExpanded(false);
+    }
+    prevPlanRunningRef.current = activePlan.running;
+  }, [activePlan]);
 
   useEffect(() => {
     const close = () => setModelOpen(false);
@@ -139,11 +171,137 @@ export function AgentPromptDock({
     setAttachments([]);
   };
 
+  const planDone = activePlan ? activePlan.steps.filter((s) => s.status === 'done').length : 0;
+  const planTotal = activePlan?.steps.length ?? 0;
+  const planHasFailed = activePlan ? activePlan.steps.some((s) => s.status === 'failed') : false;
+  const currentStep = activePlan
+    ? activePlan.steps.find((s) => s.status === 'running') ??
+      activePlan.steps.find((s) => s.status === 'failed') ??
+      activePlan.steps.find((s) => s.status === 'pending') ??
+      activePlan.steps[activePlan.steps.length - 1]
+    : null;
+  const planPct = planTotal > 0 ? Math.round((planDone / planTotal) * 100) : 0;
+
   return (
     <div
       data-agent-dock
       className="pointer-events-none absolute bottom-0 left-0 right-0 flex flex-col items-center bg-gradient-to-b from-transparent via-[var(--ag-surface)] to-[var(--ag-surface)] px-6 pb-3.5 pt-6"
     >
+      {/* 多步执行计划条：贴在输入框正上方，可折叠展开，完成后自动收起 */}
+      {activePlan && planTotal >= 2 && (
+        <div
+          data-dock-plan-bar
+          data-dock-plan-expanded={planExpanded ? 'true' : 'false'}
+          data-dock-plan-steps={planTotal}
+          className="pointer-events-auto mb-0 w-full max-w-[740px] px-2.5"
+        >
+          <div className="overflow-hidden rounded-t-[11px] border border-b-0 border-[var(--ag-hair-strong)] bg-[var(--ag-card)] shadow-[0_-2px_8px_rgba(21,23,28,.03)]">
+            <button
+              type="button"
+              data-dock-plan-toggle
+              aria-expanded={planExpanded}
+              onClick={() => setPlanExpanded((v) => !v)}
+              className="flex h-8 w-full items-center gap-2 px-3 text-left text-xs transition-colors hover:bg-[var(--ag-wash)]"
+            >
+              <ListChecksIcon
+                size={13}
+                className={cn(
+                  'shrink-0',
+                  planHasFailed
+                    ? 'text-[var(--ag-cutaway)]'
+                    : activePlan.running
+                      ? 'text-[var(--ag-canopy)]'
+                      : 'text-[var(--ag-landed)]',
+                )}
+              />
+              <span className="shrink-0 font-semibold tabular-nums text-[var(--ag-ink)]">
+                计划 {planDone}/{planTotal}
+              </span>
+              <span className="text-[var(--ag-ink3)]">·</span>
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate',
+                  activePlan.running
+                    ? 'ag-shimmer font-medium'
+                    : planHasFailed
+                      ? 'text-[var(--ag-cutaway-text)]'
+                      : 'text-[var(--ag-ink2)]',
+                )}
+              >
+                {activePlan.running
+                  ? currentStep?.label || '执行中…'
+                  : planHasFailed
+                    ? currentStep?.label || '执行中断'
+                    : '全部步骤已完成'}
+              </span>
+              <span
+                aria-hidden="true"
+                className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-[var(--ag-sunken)]"
+              >
+                <span
+                  className={cn(
+                    'block h-full rounded-full transition-[width] duration-300',
+                    planHasFailed
+                      ? 'bg-[var(--ag-cutaway)]'
+                      : activePlan.running
+                        ? 'bg-[var(--ag-canopy)]'
+                        : 'bg-[var(--ag-landed)]',
+                  )}
+                  style={{ width: `${Math.max(planPct, activePlan.running ? 14 : 0)}%` }}
+                />
+              </span>
+              <ChevronDownIcon
+                size={13}
+                className={cn(
+                  'shrink-0 text-[var(--ag-ink3)] transition-transform',
+                  planExpanded && 'rotate-180',
+                )}
+              />
+            </button>
+
+            {planExpanded && (
+              <ul
+                data-dock-plan-list
+                className="no-scrollbar m-0 flex max-h-[168px] list-none flex-col gap-1 overflow-y-auto border-t border-[var(--ag-hair)] bg-[var(--ag-surface)] px-3 py-2"
+              >
+                {activePlan.steps.map((step) => (
+                  <li
+                    key={step.id}
+                    className={cn(
+                      'flex items-center gap-2 text-[12px]',
+                      step.status === 'done' &&
+                        'text-[var(--ag-ink3)] line-through decoration-[var(--ag-hair-strong)]',
+                      step.status === 'running' && 'font-semibold text-[var(--ag-ink)]',
+                      step.status === 'failed' && 'text-[var(--ag-cutaway-text)]',
+                      step.status === 'pending' && 'text-[var(--ag-ink2)]',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border-[1.5px]',
+                        step.status === 'done' &&
+                          'border-[var(--ag-landed)] bg-[var(--ag-landed)] text-white',
+                        step.status === 'running' && 'border-[var(--ag-canopy)]',
+                        step.status === 'failed' &&
+                          'border-[var(--ag-cutaway)] text-[var(--ag-cutaway)]',
+                        step.status === 'pending' && 'border-[var(--ag-hair-strong)]',
+                      )}
+                    >
+                      {step.status === 'done' && <CheckIcon size={10} />}
+                      {step.status === 'running' && (
+                        <span className="h-1.5 w-1.5 rounded-[2px] bg-[var(--ag-canopy)] ag-breathe" />
+                      )}
+                      {step.status === 'failed' && <XIcon size={9} />}
+                    </span>
+                    <span className="truncate">{step.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="pointer-events-auto w-full max-w-[740px] rounded-[14px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] shadow-[0_2px_10px_rgba(21,23,28,.06)] focus-within:border-[rgba(255,98,51,.5)]">
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">

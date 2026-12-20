@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEndpoint, buildRequestBody, readResponseText, parseStreamEvent, readSseEvents } from '../src/lib/provider-protocol.ts';
-import { generateWeeklyReport, polishReport, testModelConnection } from '../src/lib/glm.ts';
+import { buildEndpoint, buildRequestBody, parseImageDataUrl, readResponseText, parseStreamEvent, readSseEvents } from '../src/lib/provider-protocol.ts';
+import { callVisionModel, generateWeeklyReport, getVisionProvider, polishReport, streamModelText, testModelConnection } from '../src/lib/glm.ts';
 
 const content = '完成中文周报';
 const provider = (protocol = 'openai', patch = {}) => ({
@@ -172,4 +172,124 @@ test('没有结束标志的流不会把部分正文当作成功结果', async (t
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async () => new Response(byteStream(event({ choices: [{ delta: { content } }] })));
   await assert.rejects(generateWeeklyReport(settings(provider()), '{{commits}}', '', ''), (error) => /中途结束/.test(error.message) && error.partialContent === content);
+});
+
+const SAMPLE_JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+const SAMPLE_PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('多模态图片请求体按协议组装，纯文本调用与空图片数组完全不变', () => {
+  // 空数组与省略 images 产物必须完全一致
+  for (const protocol of ['openai', 'glm', 'minimax', 'responses', 'anthropic', 'gemini']) {
+    assert.deepEqual(
+      buildRequestBody(protocol, 'test', 'hello', false, 64, false, []),
+      buildRequestBody(protocol, 'test', 'hello', false, 64, false),
+    );
+  }
+
+  // OpenAI / GLM / MiniMax
+  for (const protocol of ['openai', 'glm', 'minimax']) {
+    const body = buildRequestBody(protocol, 'v-model', '找按钮', false, 512, true, [SAMPLE_JPEG]);
+    assert.deepEqual(body.messages, [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '找按钮' },
+          { type: 'image_url', image_url: { url: SAMPLE_JPEG } },
+        ],
+      },
+    ]);
+    assert.deepEqual(body.thinking, { type: 'disabled' });
+  }
+
+  // Responses
+  const responsesBody = buildRequestBody('responses', 'gpt-5', '找按钮', false, 512, false, [SAMPLE_JPEG, SAMPLE_PNG]);
+  assert.deepEqual(responsesBody.input, [
+    {
+      role: 'user',
+      content: [
+        { type: 'input_text', text: '找按钮' },
+        { type: 'input_image', image_url: SAMPLE_JPEG },
+        { type: 'input_image', image_url: SAMPLE_PNG },
+      ],
+    },
+  ]);
+
+  // Anthropic
+  const anthropicBody = buildRequestBody('anthropic', 'claude-sonnet', '找按钮', false, 512, false, [SAMPLE_PNG]);
+  assert.deepEqual(anthropicBody.messages, [
+    {
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+        { type: 'text', text: '找按钮' },
+      ],
+    },
+  ]);
+
+  // Gemini
+  const geminiBody = buildRequestBody('gemini', 'gemini-2.5-flash', '找按钮', false, 512, false, [SAMPLE_JPEG]);
+  assert.deepEqual(geminiBody.contents, [
+    {
+      role: 'user',
+      parts: [
+        { inline_data: { mime_type: 'image/jpeg', data: '/9j/4AAQSkZJRg==' } },
+        { text: '找按钮' },
+      ],
+    },
+  ]);
+
+  // 非法 data URL 直接抛错
+  assert.throws(() => parseImageDataUrl('https://example.com/a.png'), /图片格式无效/);
+  assert.throws(() => buildRequestBody('openai', 'v', 'p', false, 64, false, ['not-a-data-url']), /图片格式无效/);
+});
+
+test('getVisionProvider 默认跟随在用模型，支持独立选择提供商与覆盖模型名', () => {
+  const p1 = provider('openai', { id: 'p1', name: '主力', model: 'deepseek-v4-1-flash' });
+  const p2 = provider('responses', { id: 'p2', name: 'GPT', model: 'gpt-4.1' });
+
+  const defaultVision = getVisionProvider({ providers: [p1, p2], activeProviderId: 'p1' });
+  assert.equal(defaultVision?.id, 'p1');
+  assert.equal(defaultVision?.model, 'deepseek-v4-1-flash');
+
+  const explicitVision = getVisionProvider({ providers: [p1, p2], activeProviderId: 'p1', visionProviderId: 'p2' });
+  assert.equal(explicitVision?.id, 'p2');
+  assert.equal(explicitVision?.model, 'gpt-4.1');
+
+  const overrideModel = getVisionProvider({
+    providers: [p1, p2],
+    activeProviderId: 'p1',
+    visionProviderId: 'p2',
+    visionModel: 'gpt-5-mini',
+  });
+  assert.equal(overrideModel?.id, 'p2');
+  assert.equal(overrideModel?.model, 'gpt-5-mini');
+});
+
+test('streamModelText 与 callVisionModel 支持带图请求并走看图模型配置', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const seenBodies: any[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init.body));
+    seenBodies.push(body);
+    if (body.stream) {
+      return new Response(byteStream(streamBody('openai')), { headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    return Response.json(responseBody('responses', '{"ok":true}'));
+  };
+
+  const p1 = provider('openai', { id: 'p1', name: '主力', model: 'deepseek-v4-1-flash' });
+  const p2 = provider('responses', { id: 'p2', name: 'GPT看图', model: 'gpt-4.1' });
+  const cfg = { providers: [p1, p2], activeProviderId: 'p1', visionProviderId: 'p2' };
+
+  const streamed = await streamModelText(cfg, '看图总结', { images: [SAMPLE_JPEG] });
+  assert.equal(streamed.content, content);
+  assert.equal(seenBodies[0].model, 'deepseek-v4-1-flash');
+  assert.equal(seenBodies[0].messages[0].content[1].type, 'image_url');
+
+  const visionRes = await callVisionModel(cfg, '返回坐标', [SAMPLE_JPEG]);
+  assert.equal(visionRes.text, '{"ok":true}');
+  assert.equal(visionRes.model, 'gpt-4.1');
+  assert.equal(seenBodies[1].model, 'gpt-4.1');
+  assert.equal(seenBodies[1].input[0].content[1].type, 'input_image');
 });

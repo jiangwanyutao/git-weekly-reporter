@@ -11,7 +11,7 @@ import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
-import { BrainIcon, ChevronDownIcon } from "@animateicons/react/lucide";
+import { BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@animateicons/react/lucide";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { Streamdown } from "streamdown";
@@ -192,3 +192,130 @@ export const ReasoningContent = memo(
 Reasoning.displayName = "Reasoning";
 ReasoningTrigger.displayName = "ReasoningTrigger";
 ReasoningContent.displayName = "ReasoningContent";
+
+// 改编自 Mellow thinking-loader / text-shimmer / thinking-state 的 Agent 思考行组件（使用 --ag-* 变量）
+const THINKING_RAYS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+
+export interface AgentThinkingBlockProps {
+  content: string;
+  streaming?: boolean;
+  durationSec?: number;
+  note?: string;
+  className?: string;
+}
+
+export function AgentThinkingBlock({
+  content,
+  streaming = false,
+  durationSec,
+  note,
+  className,
+}: AgentThinkingBlockProps) {
+  const [open, setOpen] = useState(false);
+  const [liveSec, setLiveSec] = useState(() => Math.max(0, durationSec ?? 0));
+
+  // 进行中实时计时（每秒递增），结束后定格并自动折叠
+  useEffect(() => {
+    if (!streaming) {
+      setOpen(false);
+      return;
+    }
+    const base = Math.max(0, durationSec ?? 0);
+    const startMs = Date.now() - base * 1000;
+    setLiveSec(base);
+    const timer = window.setInterval(() => {
+      setLiveSec(Math.max(1, Math.floor((Date.now() - startMs) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [streaming]);
+
+  const hasContent = content.trim().length > 0;
+  const shownSec = streaming ? liveSec : Math.max(1, durationSec ?? liveSec ?? 1);
+
+  return (
+    <div
+      data-agent-reasoning
+      data-reasoning-streaming={streaming ? "true" : "false"}
+      className={cn("flex flex-col gap-1", className)}
+    >
+      <button
+        type="button"
+        disabled={!hasContent}
+        aria-expanded={hasContent ? open : undefined}
+        onClick={() => hasContent && setOpen((v) => !v)}
+        className={cn(
+          "inline-flex min-h-[26px] w-fit max-w-full items-center gap-1.5 rounded-[8px] px-1.5 py-0.5 text-left text-[12.5px] transition-colors",
+          hasContent
+            ? "cursor-pointer text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+            : "cursor-default text-[var(--ag-ink2)]",
+        )}
+      >
+        <span className="relative grid h-4 w-4 shrink-0 place-items-center" aria-hidden="true">
+          {streaming ? (
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 overflow-visible">
+              {THINKING_RAYS.map((angle, idx) => (
+                <line
+                  key={angle}
+                  x1="8"
+                  y1="1.75"
+                  x2="8"
+                  y2="4.75"
+                  transform={`rotate(${angle} 8 8)`}
+                  stroke="var(--ag-canopy)"
+                  strokeWidth="1.35"
+                  strokeLinecap="round"
+                  style={{
+                    animation: "ag-ray 800ms linear infinite",
+                    animationDelay: `${-(800 - idx * 100)}ms`,
+                  }}
+                />
+              ))}
+            </svg>
+          ) : (
+            <CheckIcon size={13} className="text-[var(--ag-landed)]" />
+          )}
+        </span>
+
+        {streaming ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span data-shimmer-label className="ag-shimmer font-medium">
+              正在思考…
+            </span>
+            {shownSec > 0 && (
+              <span className="font-mono text-[11px] tabular-nums text-[var(--ag-ink3)]">
+                {shownSec} 秒
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="text-[var(--ag-ink2)] tabular-nums">已思考 {shownSec} 秒</span>
+        )}
+
+        {note && (
+          <span className="inline-flex h-[18px] items-center rounded-[5px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[10.5px] font-medium text-[var(--ag-ink3)]">
+            {note}
+          </span>
+        )}
+
+        {hasContent && (
+          <ChevronRightIcon
+            size={12}
+            className={cn(
+              "shrink-0 text-[var(--ag-ink3)] transition-transform",
+              open && "rotate-90",
+            )}
+          />
+        )}
+      </button>
+
+      {hasContent && open && (
+        <div
+          data-reasoning-content
+          className="no-scrollbar ml-[22px] max-h-[220px] max-w-[68ch] overflow-y-auto whitespace-pre-wrap rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-3 py-2 text-[12px] leading-[1.65] text-[var(--ag-ink2)]"
+        >
+          {content}
+        </div>
+      )}
+    </div>
+  );
+}

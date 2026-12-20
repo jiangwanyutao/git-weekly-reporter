@@ -6,7 +6,6 @@ import {
   FolderIcon,
   MicIcon,
   PlusIcon,
-  SparklesIcon,
   SquareIcon,
   UserIcon,
   XIcon,
@@ -70,6 +69,8 @@ export function AgentHome({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [openMenu, setOpenMenu] = useState<'none' | 'date' | 'projects' | 'template' | 'author' | 'model'>('none');
   const [listening, setListening] = useState(false);
+  // 持久化协议里 projectIds=[] 代表「全部启用项目」，这里单独标记用户主动点击「全不选」后的 0 选状态
+  const [projectsExplicitNone, setProjectsExplicitNone] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -97,8 +98,16 @@ export function AgentHome({
     [settings.customTemplates],
   );
   const currentTemplate = allTemplates.find((t) => t.id === contextConfig.templateId) ?? allTemplates[0];
-  const selectedProjectsCount =
-    contextConfig.projectIds.length === 0 ? enabledProjects.length : contextConfig.projectIds.length;
+  const enabledProjectIds = useMemo(() => enabledProjects.map((p) => p.id), [enabledProjects]);
+  const selectedProjectIdSet = useMemo(() => {
+    if (projectsExplicitNone) return new Set<string>();
+    if (contextConfig.projectIds.length === 0) return new Set(enabledProjectIds);
+    const enabledSet = new Set(enabledProjectIds);
+    return new Set(contextConfig.projectIds.filter((id) => enabledSet.has(id)));
+  }, [projectsExplicitNone, contextConfig.projectIds, enabledProjectIds]);
+  const selectedProjectsCount = selectedProjectIdSet.size;
+  const allProjectsSelected =
+    enabledProjects.length > 0 && selectedProjectsCount === enabledProjects.length;
   const lastReportDate = reports.length > 0 ? dayjs(reports[0].createdAt).format('MM-DD') : '—';
   const greeting = `${greetingByHour(new Date().getHours())}，${settings.authorName.trim() || '欢迎回来'}`;
 
@@ -176,6 +185,13 @@ export function AgentHome({
       textareaRef.current?.focus();
       return;
     }
+    if (enabledProjects.length > 0 && selectedProjectsCount === 0) {
+      toast.error('请至少选择一个参与项目', {
+        description: '当前未勾选任何项目，请在下方「0 个项目」菜单中勾选后再发送',
+      });
+      setOpenMenu('projects');
+      return;
+    }
     onSend(trimmed, attachments);
     setText('');
     setAttachments([]);
@@ -186,16 +202,35 @@ export function AgentHome({
     onUpdateContext({ thinkingLevel: next });
   };
 
+  const toggleAllProjects = () => {
+    if (enabledProjects.length === 0) return;
+    if (allProjectsSelected) {
+      setProjectsExplicitNone(true);
+      onUpdateContext({ projectIds: [] });
+    } else {
+      setProjectsExplicitNone(false);
+      onUpdateContext({ projectIds: [] });
+    }
+  };
+
   const toggleProjectId = (id: string) => {
-    const currentIds =
-      contextConfig.projectIds.length === 0
-        ? enabledProjects.map((p) => p.id)
-        : contextConfig.projectIds;
-    const exists = currentIds.includes(id);
-    const next = exists ? currentIds.filter((x) => x !== id) : [...currentIds, id];
-    onUpdateContext({
-      projectIds: next.length === enabledProjects.length || next.length === 0 ? [] : next,
-    });
+    const nextSet = new Set(selectedProjectIdSet);
+    if (nextSet.has(id)) {
+      nextSet.delete(id);
+    } else {
+      nextSet.add(id);
+    }
+    const next = enabledProjectIds.filter((pid) => nextSet.has(pid));
+    if (next.length === 0) {
+      setProjectsExplicitNone(true);
+      onUpdateContext({ projectIds: [] });
+    } else if (next.length === enabledProjectIds.length) {
+      setProjectsExplicitNone(false);
+      onUpdateContext({ projectIds: [] });
+    } else {
+      setProjectsExplicitNone(false);
+      onUpdateContext({ projectIds: next });
+    }
   };
 
   return (
@@ -203,9 +238,8 @@ export function AgentHome({
       data-agent-home
       className="ag-home-responsive flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--ag-surface)] px-6 pb-12 pt-6"
     >
-      <h2 className="ag-rise ag-home-greet m-0 mb-1.5 flex items-center gap-2.5 text-center font-[var(--ag-serif)] text-[34px] font-normal leading-[1.25] tracking-[-0.01em] text-[var(--ag-ink)]">
-        <span>{greeting}</span>
-        <SparklesIcon size={26} className="text-[var(--ag-action)]" />
+      <h2 className="ag-rise ag-home-greet m-0 mb-1.5 text-center font-[var(--ag-serif)] text-[34px] font-normal leading-[1.25] tracking-[-0.01em] text-[var(--ag-ink)]">
+        {greeting}
       </h2>
       <p className="ag-rise ag-home-sub m-0 mb-7 text-center text-[13px] text-[var(--ag-ink2)]">
         本周 {enabledProjects.length} 个项目
@@ -408,36 +442,51 @@ export function AgentHome({
             {openMenu === 'projects' && (
               <div
                 data-tray-menu="projects"
-                className="no-scrollbar ag-pop absolute left-0 top-8 z-30 max-h-[240px] w-[260px] overflow-y-auto rounded-[12px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] p-2 shadow-[var(--ag-shadow)]"
+                className="ag-pop absolute left-0 top-8 z-30 flex max-h-[240px] w-[260px] flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] shadow-[var(--ag-shadow)]"
               >
-                <div className="mb-1 flex items-center justify-between px-1.5 text-[11px] font-semibold text-[var(--ag-ink3)]">
+                <div
+                  data-tray-projects-header
+                  className="flex shrink-0 items-center justify-between border-b border-[var(--ag-hair)] px-3 py-2 text-[11px] font-semibold text-[var(--ag-ink3)]"
+                >
                   <span>选择参与项目</span>
                   <button
                     type="button"
-                    onClick={() => onUpdateContext({ projectIds: [] })}
-                    className="text-[var(--ag-accent-text)] hover:underline"
+                    data-tray-projects-toggle-all
+                    disabled={enabledProjects.length === 0}
+                    onClick={toggleAllProjects}
+                    className="text-[var(--ag-accent-text)] hover:underline disabled:opacity-40"
                   >
-                    全选
+                    {allProjectsSelected ? '全不选' : '全选'}
                   </button>
                 </div>
-                {enabledProjects.map((p) => {
-                  const checked =
-                    contextConfig.projectIds.length === 0 || contextConfig.projectIds.includes(p.id);
-                  return (
-                    <label
-                      key={p.id}
-                      className="flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-1.5 text-xs text-[var(--ag-ink)] hover:bg-[var(--ag-wash)]"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleProjectId(p.id)}
-                        className="accent-[var(--ag-action)]"
-                      />
-                      <span className="truncate">{p.alias || p.name}</span>
-                    </label>
-                  );
-                })}
+                <div
+                  data-tray-projects-list
+                  className="no-scrollbar min-h-0 flex-1 overflow-y-auto p-1.5"
+                >
+                  {enabledProjects.length === 0 ? (
+                    <div className="px-2 py-3 text-center text-xs text-[var(--ag-ink3)]">
+                      暂无已启用项目
+                    </div>
+                  ) : (
+                    enabledProjects.map((p) => {
+                      const checked = selectedProjectIdSet.has(p.id);
+                      return (
+                        <label
+                          key={p.id}
+                          className="flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-1.5 text-xs text-[var(--ag-ink)] hover:bg-[var(--ag-wash)]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleProjectId(p.id)}
+                            className="accent-[var(--ag-action)]"
+                          />
+                          <span className="truncate">{p.alias || p.name}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             )}
           </div>

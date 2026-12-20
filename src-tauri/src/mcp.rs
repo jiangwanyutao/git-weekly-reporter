@@ -526,11 +526,207 @@ fn detect_lan_ipv4() -> Result<String, String> {
     Err("未能获取本机局域网 IPv4 地址".to_string())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PortOwnerInfo {
+    pid: u32,
+    name: String,
+    path: Option<String>,
+}
+
+fn parse_windows_netstat_pid(output: &str, port: u16) -> Option<u32> {
+    let suffix = format!(":{port}");
+    for line in output.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 5 {
+            continue;
+        }
+        if !cols[0].eq_ignore_ascii_case("TCP") {
+            continue;
+        }
+        if !cols[3].eq_ignore_ascii_case("LISTENING") {
+            continue;
+        }
+        let local_addr = cols[1];
+        if !local_addr.ends_with(&suffix) {
+            continue;
+        }
+        let prefix = &local_addr[..local_addr.len() - suffix.len()];
+        if prefix.is_empty() {
+            continue;
+        }
+        if let Ok(pid) = cols[4].parse::<u32>() {
+            if pid > 0 {
+                return Some(pid);
+            }
+        }
+    }
+    None
+}
+
+fn parse_macos_lsof_owner(output: &str) -> Option<(u32, Option<String>)> {
+    let mut pid: Option<u32> = None;
+    let mut cmd: Option<String> = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('p') {
+            if pid.is_none() {
+                if let Ok(parsed) = rest.parse::<u32>() {
+                    if parsed > 0 {
+                        pid = Some(parsed);
+                    }
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix('c') {
+            if pid.is_some() && cmd.is_none() && !rest.is_empty() {
+                cmd = Some(rest.to_string());
+            }
+        }
+    }
+    pid.map(|p| (p, cmd))
+}
+
+#[cfg(target_os = "windows")]
+fn query_windows_process_path(pid: u32) -> Option<String> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut std::ffi::c_void;
+        fn QueryFullProcessImageNameW(
+            hProcess: *mut std::ffi::c_void,
+            dwFlags: u32,
+            lpExeName: *mut u16,
+            lpdwSize: *mut u32,
+        ) -> i32;
+        fn CloseHandle(hObject: *mut std::ffi::c_void) -> i32;
+    }
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size);
+        let _ = CloseHandle(handle);
+        if ok == 0 || size == 0 {
+            return None;
+        }
+        let path = OsString::from_wide(&buf[..size as usize])
+            .to_string_lossy()
+            .trim()
+            .to_string();
+        if path.is_empty() { None } else { Some(path) }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn query_windows_tasklist_name(pid: u32) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let first_line = text.lines().find(|l| !l.trim().is_empty())?;
+    let trimmed = first_line.trim();
+    if !trimmed.starts_with('"') {
+        return None;
+    }
+    let name = trimmed.trim_start_matches('"').split('"').next()?.trim();
+    if name.is_empty() { None } else { Some(name.to_string()) }
+}
+
+#[cfg(target_os = "windows")]
+fn find_port_owner(port: u16) -> Option<PortOwnerInfo> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let out = std::process::Command::new("netstat")
+        .args(["-ano", "-p", "tcp"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let pid = parse_windows_netstat_pid(&text, port)?;
+    let path = query_windows_process_path(pid);
+    let name = path
+        .as_deref()
+        .and_then(|p| std::path::Path::new(p).file_name().map(|s| s.to_string_lossy().to_string()))
+        .or_else(|| query_windows_tasklist_name(pid))
+        .unwrap_or_else(|| "未知进程".to_string());
+    Some(PortOwnerInfo { pid, name, path })
+}
+
+#[cfg(target_os = "macos")]
+fn find_port_owner(port: u16) -> Option<PortOwnerInfo> {
+    let out = std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-F", "pc"])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (pid, lsof_cmd) = parse_macos_lsof_owner(&text)?;
+    let path = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .output()
+        .ok()
+        .and_then(|o| {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if s.is_empty() { None } else { Some(s) }
+        });
+    let name = path
+        .as_deref()
+        .and_then(|p| std::path::Path::new(p).file_name().map(|s| s.to_string_lossy().to_string()))
+        .or(lsof_cmd)
+        .unwrap_or_else(|| "未知进程".to_string());
+    Some(PortOwnerInfo { pid, name, path })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn find_port_owner(_port: u16) -> Option<PortOwnerInfo> {
+    None
+}
+
+fn is_ai_weekly_process(owner: &PortOwnerInfo) -> bool {
+    let mut hay = owner.name.to_ascii_lowercase();
+    if let Some(ref path) = owner.path {
+        hay.push(' ');
+        hay.push_str(&path.to_ascii_lowercase());
+    }
+    hay.contains("ai-weekly") || hay.contains("git-weekly-reporter") || hay.contains("ai周报")
+}
+
+fn format_port_in_use_error(port: u16, owner: Option<&PortOwnerInfo>) -> String {
+    match owner {
+        Some(info) if is_ai_weekly_process(info) => match info.path.as_deref() {
+            Some(path) if !path.trim().is_empty() => format!(
+                "另一个 AI 周报（路径：{path}，PID {}）正在使用端口 {port}，关掉它或换个端口",
+                info.pid
+            ),
+            _ => format!(
+                "另一个 AI 周报（{}，PID {}）正在使用端口 {port}，关掉它或换个端口",
+                info.name, info.pid
+            ),
+        },
+        Some(info) => format!(
+            "端口 {port} 已被 {}（PID {}）占用，关掉它或换个端口再保存",
+            info.name, info.pid
+        ),
+        None => format!("端口 {port} 已被占用，换一个端口再保存"),
+    }
+}
+
 #[tauri::command]
 pub async fn mcp_start(
     host: String,
     port: u16,
     token: String,
+    retry_on_addr_in_use: Option<bool>,
     app: tauri::AppHandle,
     state: tauri::State<'_, McpState>,
 ) -> Result<String, String> {
@@ -551,15 +747,28 @@ pub async fn mcp_start(
         let _ = running.join_handle.await;
     }
 
-    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
-        .await
-        .map_err(|err| {
+    let mut bind_result = tokio::net::TcpListener::bind((host.as_str(), port)).await;
+    // 仅在应用启动时的自动启动遇到 AddrInUse 时等 1 秒重试一次（覆盖开发版重启旧进程尚未释放端口的竞态）
+    if retry_on_addr_in_use.unwrap_or(false)
+        && matches!(&bind_result, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
+    {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        bind_result = tokio::net::TcpListener::bind((host.as_str(), port)).await;
+    }
+
+    let listener = match bind_result {
+        Ok(listener) => listener,
+        Err(err) => {
             if err.kind() == std::io::ErrorKind::AddrInUse {
-                format!("端口 {port} 已被占用，换一个端口再保存")
-            } else {
-                format!("启动 MCP 服务失败：{err}")
+                let owner = tauri::async_runtime::spawn_blocking(move || find_port_owner(port))
+                    .await
+                    .ok()
+                    .flatten();
+                return Err(format_port_in_use_error(port, owner.as_ref()));
             }
-        })?;
+            return Err(format!("启动 MCP 服务失败：{err}"));
+        }
+    };
 
     let ct = CancellationToken::new();
     let mut config = StreamableHttpServerConfig::default().with_cancellation_token(ct.clone());
@@ -785,5 +994,66 @@ mod tests {
         assert_eq!(res_ok.text().await.unwrap(), "ok");
 
         ct.cancel();
+    }
+
+    #[test]
+    fn parse_windows_netstat_matches_exact_listening_port() {
+        let sample = "\
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:39170          0.0.0.0:0              LISTENING       1111
+  TCP    127.0.0.1:3917         127.0.0.1:51234        ESTABLISHED     2222
+  TCP    127.0.0.1:3917         0.0.0.0:0              LISTENING       34567
+  TCP    [::]:3917              [::]:0                 LISTENING       45678
+";
+        assert_eq!(parse_windows_netstat_pid(sample, 3917), Some(34567));
+        assert_eq!(parse_windows_netstat_pid(sample, 39170), Some(1111));
+        assert_eq!(parse_windows_netstat_pid(sample, 9999), None);
+    }
+
+    #[test]
+    fn parse_macos_lsof_extracts_pid_and_command() {
+        let sample = "p81234\ncnode\nf14\n";
+        assert_eq!(
+            parse_macos_lsof_owner(sample),
+            Some((81234, Some("node".to_string())))
+        );
+        assert_eq!(parse_macos_lsof_owner(""), None);
+    }
+
+    #[test]
+    fn format_port_in_use_error_distinguishes_ai_weekly_other_process_and_unknown() {
+        let ai_owner = PortOwnerInfo {
+            pid: 67020,
+            name: "ai-weekly-reporter.exe".to_string(),
+            path: Some(r"C:\Apps\ai-weekly-reporter.exe".to_string()),
+        };
+        let ai_msg = format_port_in_use_error(3917, Some(&ai_owner));
+        assert!(ai_msg.contains("另一个 AI 周报"));
+        assert!(ai_msg.contains(r"C:\Apps\ai-weekly-reporter.exe"));
+        assert!(ai_msg.contains("67020"));
+        assert!(ai_msg.contains("3917"));
+
+        let node_owner = PortOwnerInfo {
+            pid: 4242,
+            name: "node.exe".to_string(),
+            path: Some(r"C:\Program Files\nodejs\node.exe".to_string()),
+        };
+        let node_msg = format_port_in_use_error(3917, Some(&node_owner));
+        assert!(node_msg.contains("node.exe"));
+        assert!(node_msg.contains("4242"));
+        assert!(node_msg.contains("3917"));
+
+        let unknown_msg = format_port_in_use_error(3917, None);
+        assert!(unknown_msg.contains("端口 3917 已被占用"));
+    }
+
+    #[test]
+    fn find_port_owner_detects_current_process_listener() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let owner = find_port_owner(port).expect("应能查到当前测试进程监听的端口占用者");
+        assert_eq!(owner.pid, std::process::id());
+        assert!(!owner.name.is_empty());
+        drop(listener);
     }
 }

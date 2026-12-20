@@ -8,6 +8,7 @@ import {
   extractReportOutline,
   formatConversationHistory,
   parseAgentPlan,
+  shouldShowExecutionPlan,
   truncateMessageText,
 } from '../src/lib/agent/planner.ts';
 import { queryReports } from '../src/lib/report-query.ts';
@@ -20,12 +21,14 @@ import {
   deleteConversationState,
   findConversationReportIds,
   groupConversations,
+  resolveConversationGroupKey,
 } from '../src/lib/agent/conversations.ts';
 import { computeNextAutoGenerate, formatNextAutoGenerate, getScheduleTriggerSlot } from '../src/lib/agent/scheduler.ts';
 import {
   migrateAgentSettings,
   migratePersistedConversations,
   migratePersistedReports,
+  normalizeConversationStatusText,
 } from '../src/lib/agent/settings-validation.ts';
 import { validateMcpPort } from '../src/lib/mcp.ts';
 import { filterAgentHistoryReports } from '../src/lib/agent/history-filter.ts';
@@ -50,12 +53,12 @@ test('parseAgentPlan: 解析合法 JSON 计划与代码块包裹', () => {
   assert.equal(plan.steps[2].action, 'sync_notion');
 });
 
-test('planner: 重试提示词、问卷续跑指令、7 动作白名单、历史上下文与模板中文名', () => {
+test('planner: 重试提示词、问卷续跑指令、8 动作白名单、历史上下文与模板中文名', () => {
   // 重试提示词包含上次原文和解析错误
   const retryPrompt = buildPlannerRetryPrompt('原始提示词', '7 times 8 is 56.', '规划 JSON 解析失败');
   assert.ok(retryPrompt.includes('7 times 8 is 56.'));
   assert.ok(retryPrompt.includes('规划 JSON 解析失败'));
-  assert.ok(retryPrompt.includes('7 种白名单'));
+  assert.ok(retryPrompt.includes('9 种白名单'));
 
   // 构造 8 轮对话验证仅保留最近 6 轮、单条超 400 字截断、计划只留步骤标题与状态、周报只留标题与条目标题
   const sampleReport: Report = {
@@ -138,12 +141,12 @@ test('planner: 重试提示词、问卷续跑指令、7 动作白名单、历史
   });
   assert.ok(plannerPrompt.includes('AI 周报助手'));
   assert.equal(plannerPrompt.includes('任务规划器'), false);
-  assert.ok(plannerPrompt.includes('7 种 action'));
+  assert.ok(plannerPrompt.includes('9 种 action'));
   assert.ok(plannerPrompt.includes('标准工作周报（completed-work）'));
   assert.ok(plannerPrompt.includes('精简要点（summary）'));
   assert.ok(plannerPrompt.includes('rep-ctx-1'));
   assert.ok(plannerPrompt.includes('最近对话记录'));
-  assert.equal(plannerPrompt.includes('fill_dingtalk'), false);
+  assert.ok(plannerPrompt.includes('fill_dingtalk'));
 
   // 问卷选项转成下一轮完整指令（保留原问题、选项 label 与 hint）
   assert.equal(
@@ -257,7 +260,21 @@ test('parseAgentPlan: 拒绝非法 JSON、未知动作和无效参数', () => {
     return true;
   });
 
-  for (const badAction of ['run_shell', 'fill_dingtalk']) {
+  // fill_dingtalk 合法解析与非法 report_id 拒绝
+  const dtPlan = parseAgentPlan(
+    JSON.stringify({
+      summary: '填写钉钉周报',
+      steps: [{ action: 'fill_dingtalk', title: '填到钉钉草稿', report_id: 'rep-1' }],
+    }),
+  );
+  assert.equal(dtPlan.steps[0].action, 'fill_dingtalk');
+  assert.equal(dtPlan.steps[0].action === 'fill_dingtalk' ? dtPlan.steps[0].report_id : '', 'rep-1');
+  assert.throws(
+    () => parseAgentPlan(JSON.stringify({ steps: [{ action: 'fill_dingtalk', report_id: '  ' }] })),
+    /report_id/,
+  );
+
+  for (const badAction of ['run_shell', 'delete_all']) {
     assert.throws(
       () =>
         parseAgentPlan(
@@ -349,14 +366,14 @@ test('matchReportCitations: 同项目按词语重合匹配，匹配不到不编�
   assert.equal(citations['病历质控后台::0']?.label, 'e01d7f3');
 });
 
-test('groupConversations: 按今天 / 本周 / 更早正确分组并按时间倒序', () => {
-  // 2026-12-18 是周五
+test('groupConversations: 按今天 / 昨天 / 7 天内 / 30 天内 / 更早正确分组并按时间倒序', () => {
+  // 2026-12-18 15:00（周五），故意覆盖周一/周日跨周与 7 天/30 天边界，验证不依赖 startOf('week')
   const now = new Date(2026, 11, 18, 15, 0, 0);
-  const mk = (id: string, createdAt: Date): AgentConversation => ({
+  const mk = (id: string, createdAt: Date, updatedAt?: Date): AgentConversation => ({
     id,
     title: id,
     createdAt: createdAt.getTime(),
-    updatedAt: createdAt.getTime(),
+    updatedAt: (updatedAt ?? createdAt).getTime(),
     status: 'done',
     contextConfig: {
       dateStart: '2026-12-14',
@@ -369,12 +386,28 @@ test('groupConversations: 按今天 / 本周 / 更早正确分组并按时间倒
     messages: [],
   });
 
+  // 验证边界日归属
+  assert.equal(resolveConversationGroupKey(new Date(2026, 11, 18, 0, 1).getTime(), now), '今天');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 11, 17, 23, 59).getTime(), now), '昨天');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 11, 16, 12, 0).getTime(), now), '7 天内');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 11, 11, 0, 0).getTime(), now), '7 天内');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 11, 10, 23, 59).getTime(), now), '30 天内');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 10, 18, 0, 0).getTime(), now), '30 天内');
+  assert.equal(resolveConversationGroupKey(new Date(2026, 10, 17, 23, 59).getTime(), now), '更早');
+
   const groups = groupConversations(
     [
       mk('today-old', new Date(2026, 11, 18, 9, 0)),
       mk('today-new', new Date(2026, 11, 18, 14, 0)),
-      mk('this-week-mon', new Date(2026, 11, 14, 10, 0)),
-      mk('last-week-sun', new Date(2026, 11, 13, 22, 0)),
+      // 旧对话今天有新消息时，按 updatedAt 归入「今天」并排最前
+      mk('revived-today', new Date(2026, 10, 1, 10, 0), new Date(2026, 11, 18, 14, 30)),
+      mk('yesterday-item', new Date(2026, 11, 17, 18, 0)),
+      mk('within-7d-mon', new Date(2026, 11, 14, 10, 0)),
+      mk('within-7d-sun', new Date(2026, 11, 13, 22, 0)),
+      mk('within-7d-edge', new Date(2026, 11, 11, 8, 0)),
+      mk('within-30d-start', new Date(2026, 11, 10, 20, 0)),
+      mk('within-30d-edge', new Date(2026, 10, 18, 9, 0)),
+      mk('older-item', new Date(2026, 10, 17, 23, 0)),
     ],
     now,
   );
@@ -382,10 +415,19 @@ test('groupConversations: 按今天 / 本周 / 更早正确分组并按时间倒
   assert.deepEqual(
     groups.map((g) => [g.label, g.items.map((i) => i.id)]),
     [
-      ['今天', ['today-new', 'today-old']],
-      ['本周', ['this-week-mon']],
-      ['更早', ['last-week-sun']],
+      ['今天', ['revived-today', 'today-new', 'today-old']],
+      ['昨天', ['yesterday-item']],
+      ['7 天内', ['within-7d-mon', 'within-7d-sun', 'within-7d-edge']],
+      ['30 天内', ['within-30d-start', 'within-30d-edge']],
+      ['更早', ['older-item']],
     ],
+  );
+
+  // 空分组不输出
+  const onlyToday = groupConversations([mk('only-today', new Date(2026, 11, 18, 10, 0))], now);
+  assert.deepEqual(
+    onlyToday.map((g) => g.label),
+    ['今天'],
   );
 });
 
@@ -765,4 +807,67 @@ test('parseReportGroups 与 extractReportTrailingSections: 研发四组周报与
   assert.equal(cwGroups[0].items.length, 2);
   assert.equal(cwGroups[1].items.length, 1);
   assert.equal(extractReportTrailingSections(completedWorkMd), '');
+});
+
+test('shouldShowExecutionPlan: 仅多步执行才显示计划，单步对话或提问不显示', () => {
+  assert.equal(shouldShowExecutionPlan([{ action: 'answer', text: '今天是周五' }]), false);
+  assert.equal(
+    shouldShowExecutionPlan([
+      { action: 'ask_user', question: '选哪个？', options: [{ label: 'A' }, { label: 'B' }] },
+    ]),
+    false,
+  );
+  assert.equal(
+    shouldShowExecutionPlan([{ action: 'query_reports', limit: 3 }]),
+    false,
+  );
+  assert.equal(
+    shouldShowExecutionPlan([
+      { action: 'fetch_commits', since: '2026-12-14', until: '2026-12-18' },
+      { action: 'generate_report' },
+    ]),
+    true,
+  );
+  assert.equal(
+    shouldShowExecutionPlan([
+      { action: 'query_reports', date: '2026-12-14' },
+      { action: 'answer', text: '已找到' },
+    ]),
+    true,
+  );
+});
+
+test('migratePersistedConversations: 将旧对话里的英文 statusText 统一迁移为中文', () => {
+  assert.equal(normalizeConversationStatusText('Done'), '完成');
+  assert.equal(normalizeConversationStatusText('Working'), '进行中');
+  assert.equal(normalizeConversationStatusText('Working · 规划中'), '进行中 · 规划中');
+  assert.equal(normalizeConversationStatusText('Running'), '运行中');
+  assert.equal(normalizeConversationStatusText('Failed'), '失败');
+  assert.equal(normalizeConversationStatusText('Waiting for you · 等待选择'), '等待确认 · 等待选择');
+
+  const migrated = migratePersistedConversations([
+    {
+      id: 'c-done',
+      title: '旧对话',
+      createdAt: 1,
+      updatedAt: 2,
+      status: 'done',
+      statusText: 'Done',
+      contextConfig: { dateStart: '2026-12-14', dateEnd: '2026-12-18', projectIds: [], templateId: 'rd4-weekly', authorName: '', thinkingLevel: 'off' },
+      messages: [],
+    },
+    {
+      id: 'c-work',
+      title: '旧进行中对话',
+      createdAt: 1,
+      updatedAt: 2,
+      status: 'working',
+      statusText: 'Working · 读取 Git 提交',
+      contextConfig: { dateStart: '2026-12-14', dateEnd: '2026-12-18', projectIds: [], templateId: 'rd4-weekly', authorName: '', thinkingLevel: 'off' },
+      messages: [],
+    },
+  ]);
+
+  assert.equal(migrated[0].statusText, '完成');
+  assert.equal(migrated[1].statusText, '进行中 · 读取 Git 提交');
 });

@@ -287,6 +287,8 @@ export async function fetchCommitFileChanges(
   }
 
   const command = Command.create('git', [
+    '-c',
+    'core.quotepath=false',
     '-C',
     project.path,
     'show',

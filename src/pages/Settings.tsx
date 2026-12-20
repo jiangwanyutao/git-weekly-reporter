@@ -210,7 +210,8 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
     setLocalSettings((prev) => {
       const nextProviders = prev.providers.filter((p) => p.id !== id);
       const nextActive = prev.activeProviderId === id ? nextProviders[0]?.id ?? '' : prev.activeProviderId;
-      return { ...prev, providers: nextProviders, activeProviderId: nextActive };
+      const nextVision = prev.visionProviderId === id ? undefined : prev.visionProviderId;
+      return { ...prev, providers: nextProviders, activeProviderId: nextActive, visionProviderId: nextVision };
     });
     if (target) {
       toast.success(`已删除「${target.name || '未命名提供商'}」`, { description: '保存配置后生效' });
@@ -525,6 +526,8 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
           <ModelsTab
             providers={localSettings.providers}
             activeProviderId={localSettings.activeProviderId}
+            visionProviderId={localSettings.visionProviderId}
+            visionModel={localSettings.visionModel}
             isDirty={dirtyMap.models}
             proxyUrl={activeProxy(localSettings)}
             testingProviderId={actions.testingProviderId}
@@ -537,6 +540,12 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
             onSelectPreset={handleSelectPreset}
             onImportProviders={handleImportProviders}
             onSetActive={handleSetActiveProvider}
+            onVisionProviderChange={(visionProviderId) =>
+              setLocalSettings((prev) => ({ ...prev, visionProviderId }))
+            }
+            onVisionModelChange={(visionModel) =>
+              setLocalSettings((prev) => ({ ...prev, visionModel }))
+            }
             onTestProvider={actions.handleTestConnection}
           />
         )}

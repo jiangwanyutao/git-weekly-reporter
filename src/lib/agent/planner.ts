@@ -23,7 +23,9 @@ export const ALLOWED_PLAN_ACTIONS = [
   'generate_report',
   'rewrite_report',
   'query_reports',
+  'summarize_period',
   'sync_notion',
+  'fill_dingtalk',
   'answer',
   'ask_user',
 ] as const;
@@ -57,8 +59,20 @@ export type AgentPlanStep =
       limit?: number;
     }
   | {
+      action: 'summarize_period';
+      title?: string;
+      period: 'monthly' | 'yearly';
+      year: number;
+      month?: number;
+    }
+  | {
       action: 'sync_notion';
       title?: string;
+    }
+  | {
+      action: 'fill_dingtalk';
+      title?: string;
+      report_id?: string;
     }
   | {
       action: 'answer';
@@ -299,8 +313,51 @@ export function parseAgentPlan(raw: string): AgentPlan {
           raw,
         );
       }
+    } else if (action === 'summarize_period') {
+      const period = step.period;
+      if (period !== 'monthly' && period !== 'yearly') {
+        throw new PlanValidationError(
+          `第 ${i + 1} 步 summarize_period 的 period 必须是 monthly 或 yearly`,
+          [`ValidationError: steps[${i}].period=${String(period)}`, 'at parseAgentPlan'],
+          raw,
+        );
+      }
+      const year = step.year;
+      if (typeof year !== 'number' || !Number.isInteger(year) || year < 2000 || year > 2100) {
+        throw new PlanValidationError(
+          `第 ${i + 1} 步 summarize_period 的 year 必须是有效年份整数`,
+          [`ValidationError: steps[${i}].year=${String(year)}`, 'at parseAgentPlan'],
+          raw,
+        );
+      }
+      if (period === 'monthly') {
+        const month = step.month;
+        if (typeof month !== 'number' || !Number.isInteger(month) || month < 1 || month > 12) {
+          throw new PlanValidationError(
+            `第 ${i + 1} 步 summarize_period（月度总结）必须提供 1~12 的 month 整数`,
+            [`ValidationError: steps[${i}].month=${String(month)}`, 'at parseAgentPlan'],
+            raw,
+          );
+        }
+        steps.push({ action: 'summarize_period', title, period: 'monthly', year, month });
+      } else {
+        steps.push({ action: 'summarize_period', title, period: 'yearly', year });
+      }
     } else if (action === 'sync_notion') {
       steps.push({ action: 'sync_notion', title });
+    } else if (action === 'fill_dingtalk') {
+      if (step.report_id !== undefined && (typeof step.report_id !== 'string' || !step.report_id.trim())) {
+        throw new PlanValidationError(
+          `第 ${i + 1} 步 fill_dingtalk 的 report_id 必须是非空字符串`,
+          [`ValidationError: steps[${i}].report_id 无效`, 'at parseAgentPlan'],
+          raw,
+        );
+      }
+      steps.push({
+        action: 'fill_dingtalk',
+        title,
+        report_id: typeof step.report_id === 'string' ? step.report_id.trim() : undefined,
+      });
     } else if (action === 'answer') {
       if (typeof step.text !== 'string' || !step.text.trim()) {
         throw new PlanValidationError(
@@ -364,7 +421,7 @@ export function buildPlannerRetryPrompt(
     '上一次返回的原文：',
     rawOutput.trim() || '（空）',
     '',
-    '严格要求：只返回一个合法的 JSON 对象（包含 summary 和非空 steps 数组，所有 action 必须在上述 7 种白名单内），不要输出任何解释、寒暄或其他无关内容。',
+    '严格要求：只返回一个合法的 JSON 对象（包含 summary 和非空 steps 数组，所有 action 必须在上述 9 种白名单内），不要输出任何解释、寒暄或其他无关内容。',
   ].join('\n');
 }
 
@@ -393,8 +450,14 @@ export function defaultStepTitle(step: AgentPlanStep): string {
       if (step.date) return `查询 ${step.date} 的历史周报`;
       if (step.since && step.until) return `查询 ${step.since.slice(5)} 至 ${step.until.slice(5)} 的历史周报`;
       return '查询历史周报记录';
+    case 'summarize_period':
+      return step.period === 'monthly'
+        ? `生成 ${step.year} 年 ${step.month} 月月度总结`
+        : `生成 ${step.year} 年年度总结`;
     case 'sync_notion':
       return '同步周报到 Notion';
+    case 'fill_dingtalk':
+      return '把周报填到钉钉日志';
     case 'answer':
       return '回复你的消息';
     case 'ask_user':
@@ -433,6 +496,13 @@ export function buildTerminalLog(
   }
   lines.push(`共 ${logs.length} 条提交，${byProject.size} 个项目有提交`);
   return lines.join('\n');
+}
+
+// 规则：只有一个 answer 或 ask_user 的回合不生成/不显示计划；
+// 只有至少 2 个执行步骤（且包含非纯对话动作）时才展示计划条。
+export function shouldShowExecutionPlan(steps: AgentPlanStep[]): boolean {
+  if (steps.length < 2) return false;
+  return steps.some((s) => s.action !== 'answer' && s.action !== 'ask_user');
 }
 
 // 截断超长单条消息：超过 400 字时仅保留开头与摘要说明
@@ -620,26 +690,30 @@ export function buildPlannerPrompt(ctx: PlannerContext): string {
     ? `\n最近对话记录（按时间顺序，最多 6 轮）：\n${historyText}\n`
     : '';
 
-  return `你是「AI 周报助手」，负责帮用户读取提交记录、生成或改写周报、查询历史周报和同步 Notion。请结合对话记录与用户最新消息，只返回一个合法的 JSON 对象，不要输出任何额外解释或前后缀。
+  return `你是「AI 周报助手」，负责帮用户读取提交记录、生成或改写周报、查询历史周报、同步 Notion 和把周报自动填到钉钉草稿。请结合对话记录与用户最新消息，只返回一个合法的 JSON 对象，不要输出任何额外解释或前后缀。
 
-可用动作白名单（只能使用以下 7 种 action）：
+可用动作白名单（只能使用以下 9 种 action）：
 1. { "action": "fetch_commits", "title": "中文步骤名", "since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "projects": ["可选项目名或别名"] }
-   - 读取 Git 提交记录。projects 省略表示读取全部启用项目。仅在需要基于提交生成周报或统计提交时使用；查看历史周报绝对不要用 fetch_commits。
+   - 读取 Git 提交记录。projects 省略表示读取全部启用项目。仅在需要基于提交生成周报或统计提交时使用；查看历史周报或生成月度/年度总结绝对不要用 fetch_commits。
 2. { "action": "generate_report", "title": "中文步骤名", "template_id": "可选模板ID" }
    - 根据已读取的提交记录生成周报并保存。template_id 使用可用模板括号里的 ID（省略则用当前默认模板）。如果用户要求生成周报且当前对话尚未读取该周期的提交，先安排 fetch_commits 再安排 generate_report；若当前对话已读取对应提交且用户只是换模板重新生成，可直接安排 generate_report。
 3. { "action": "rewrite_report", "title": "中文步骤名", "instruction": "具体改写要求" }
    - 在当前对话已生成的周报基础上按用户要求改写并保存为新版本。当当前对话已有周报，且用户说「再改短一点」「精简一下」「换成逐条写」「突出重点」「继续」等修改要求时，优先直接安排 rewrite_report（或改换模板时安排 generate_report），不要弹出无关问卷。
 4. { "action": "query_reports", "title": "中文步骤名", "date": "YYYY-MM-DD", "since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "limit": 10 }
-   - 查询本地已保存的历史周报记录（不要读取 Git 提交）。date 与 since/until 互斥；用户说「近半个月」「最近两周」等相对时间时，结合今天日期换算为 since/until（例如近半个月为今天往前推 14 天至今天）。只查看记录时只安排 query_reports；若用户还要求「汇总/总结/对比」这些历史周报，则在 query_reports 之后再加一个 answer 步骤。
-5. { "action": "sync_notion", "title": "中文步骤名" }
+   - 查询本地已保存的历史周报记录（不要读取 Git 提交）。date 与 since/until 互斥；用户说「近半个月」「最近两周」等相对时间时，结合今天日期换算为 since/until（例如近半个月为今天往前推 14 天至今天）。只查看记录时只安排 query_reports；若用户还要求「对比」某些历史周报，则在 query_reports 之后再加一个 answer 步骤。
+5. { "action": "summarize_period", "title": "中文步骤名", "period": "monthly" | "yearly", "year": 2026, "month": 12 }
+   - 基于本地已保存的周报直接生成月度总结或年度总结并保存到历史记录（不要用 fetch_commits，也不需要先 query_reports）。period 为 "monthly" 时必须传 1~12 的 month 整数；period 为 "yearly" 时省略 month。当用户说「生成 11 月月度总结」「做个今年的年度总结」「总结一下这个月」「帮我写 12 月总结」「年度总结」时，直接安排 summarize_period。
+6. { "action": "sync_notion", "title": "中文步骤名" }
    - 将当前周报同步到 Notion。
-6. { "action": "answer", "title": "中文步骤名", "text": "自然简短的中文回复", "suggestions": ["简短建议1", "简短建议2"] }
+7. { "action": "fill_dingtalk", "title": "中文步骤名", "report_id": "可选周报ID" }
+   - 自动清除草稿得到空模板并将当前周报（或指定周报）填入钉钉桌面端「研发四组周报」草稿，绝不点击提交。当用户说「把这份周报填到钉钉」「填到钉钉」「帮我填钉钉周报」时使用；如果当前对话已有周报则直接安排 fill_dingtalk。
+8. { "action": "answer", "title": "中文步骤名", "text": "自然简短的中文回复", "suggestions": ["简短建议1", "简短建议2"] }
    - 以「AI 周报助手」身份简短、自然地回复用户。不要自称规划器，不要主动报出当前周期、作者、项目数量或模板 ID 等内部参数（除非用户明确问起）。
    - 向用户提及模板时只能使用中文名，不要露出英文模板 ID。
    - 寒暄或打招呼（如「你好」）只需回复一两句。
    - suggestions 为可选数组（2 到 3 个与当前对话直接相关的后续建议，每个不超过 12 个字）；如果不需要建议可省略。
    - 若紧跟在 fetch_commits 或 query_reports 之后用于汇总回答，执行器会自动基于读取结果流式生成最终回复，text 写一句简短占位说明即可。
-7. { "action": "ask_user", "title": "中文步骤名", "question": "要向用户确认的问题", "options": [{"label": "选项1", "hint": "简短说明"}, {"label": "选项2"}] }
+9. { "action": "ask_user", "title": "中文步骤名", "question": "要向用户确认的问题", "options": [{"label": "选项1", "hint": "简短说明"}, {"label": "选项2"}] }
    - 仅当结合历史对话后仍存在明显歧义无法直接执行时使用；选项中提及模板时只写中文名。
 
 当前参考信息（供规划内部参考，用户没问时不要在回复里主动报出）：

@@ -3,6 +3,7 @@ import {
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
+  EyeIcon,
   LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
@@ -20,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   type ProviderTestResult,
   SETTINGS_BTN,
@@ -50,6 +52,8 @@ const PRESET_NOTES: Record<string, string> = {
 interface Props {
   providers: ModelProvider[];
   activeProviderId: string;
+  visionProviderId?: string;
+  visionModel?: string;
   isDirty: boolean;
   proxyUrl?: string;
   testingProviderId: string | null;
@@ -62,12 +66,18 @@ interface Props {
   onSelectPreset: (presetId: string) => void;
   onImportProviders: (providers: ModelProvider[]) => void;
   onSetActive: (id: string) => void;
+  onVisionProviderChange: (providerId: string | undefined) => void;
+  onVisionModelChange: (model: string | undefined) => void;
   onTestProvider: (id: string) => void;
 }
+
+const FOLLOW_ACTIVE_VALUE = '__follow_active__';
 
 export function ModelsTab({
   providers,
   activeProviderId,
+  visionProviderId,
+  visionModel,
   isDirty,
   proxyUrl,
   testingProviderId,
@@ -80,12 +90,20 @@ export function ModelsTab({
   onSelectPreset,
   onImportProviders,
   onSetActive,
+  onVisionProviderChange,
+  onVisionModelChange,
   onTestProvider,
 }: Props) {
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
 
   const activeProvider = providers.find((p) => p.id === activeProviderId) ?? providers[0];
+  const selectedVisionProvider =
+    (visionProviderId ? providers.find((p) => p.id === visionProviderId) : undefined) ?? activeProvider;
+  const visionSelectValue =
+    visionProviderId && providers.some((p) => p.id === visionProviderId)
+      ? visionProviderId
+      : FOLLOW_ACTIVE_VALUE;
   const protocolLabel = (protocol: string) =>
     PROVIDER_PROTOCOLS.find((item) => item.value === protocol)?.label ?? protocol;
 
@@ -103,7 +121,6 @@ export function ModelsTab({
 
   return (
     <div className="max-w-[1180px]">
-      {/* 顶部「在用」提示条（严格使用 BotIcon，不用 SparklesIcon） */}
       <div className="mb-4 flex items-center gap-2.5 rounded-[12px] bg-[var(--sp-primary-soft)] px-4 py-3 text-[13px] text-[var(--sp-primary-ink)]">
         <BotIcon size={16} className="shrink-0" />
         <span className="min-w-0 truncate">
@@ -121,6 +138,63 @@ export function ModelsTab({
             保存后生效
           </SettingsChip>
         )}
+      </div>
+
+      {/* 看图模型配置条：用于自动填写钉钉周报等桌面视觉定位，默认跟随当前在用模型 */}
+      <div
+        data-vision-model-bar
+        className={cn(SETTINGS_CARD, 'mb-4 flex flex-wrap items-center gap-3 px-4 py-3')}
+      >
+        <div className="flex min-w-[180px] items-center gap-2 text-[13px] text-[var(--sp-ink)]">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
+            <EyeIcon size={15} />
+          </span>
+          <div className="min-w-0">
+            <div className="font-semibold leading-tight">看图模型</div>
+            <div className="text-[11.5px] text-[var(--sp-ink-3)]">自动填钉钉周报定位界面使用</div>
+          </div>
+        </div>
+        <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
+          <Select
+            value={visionSelectValue}
+            onValueChange={(value) => {
+              if (value === FOLLOW_ACTIVE_VALUE) {
+                onVisionProviderChange(undefined);
+              } else {
+                onVisionProviderChange(value);
+              }
+            }}
+          >
+            <SelectTrigger
+              aria-label="选择看图模型提供商"
+              className={cn(SETTINGS_INPUT, 'w-[240px] max-w-full flex-1')}
+            >
+              <SelectValue placeholder="跟随当前在用模型" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={FOLLOW_ACTIVE_VALUE}>
+                跟随当前在用模型（{activeProvider ? `${activeProvider.name} · ${activeProvider.model || '未填'}` : '未设置'}）
+              </SelectItem>
+              {providers.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name || '未命名提供商'} · {p.model || '未填写模型名'}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <input
+            type="text"
+            aria-label="看图模型名覆盖"
+            value={visionModel ?? ''}
+            onChange={(e) => onVisionModelChange(e.target.value.trim() ? e.target.value : undefined)}
+            placeholder={
+              selectedVisionProvider?.model
+                ? `默认模型：${selectedVisionProvider.model}`
+                : '可选：覆盖看图模型名'
+            }
+            className={cn(SETTINGS_INPUT, 'w-[220px] max-w-full font-mono text-xs')}
+          />
+        </div>
       </div>
 
       {/* 正方形卡片网格（窄内容区自动降为 210px 最小宽并取消强制正方形高度） */}

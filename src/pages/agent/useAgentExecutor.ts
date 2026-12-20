@@ -10,12 +10,22 @@ import {
   requestAgentPlan,
   requestCommitsAnswer,
   requestReportsSummaryAnswer,
+  shouldShowExecutionPlan,
 } from '@/lib/agent/planner';
 import { parseReportGroups } from '@/lib/agent/citations';
+import { DESKTOP_ONLY_ERROR, isTauriDesktop } from '@/lib/computer';
+import { runDingTalkFill, type FillStepProgress } from '@/lib/dingtalk-fill';
 import { runQueryReportsStep, runRewriteReportStep } from './agentStepHelpers';
 import { fetchCommitFileChanges, fetchGitLogs } from '@/lib/git';
 import { getActiveProvider } from '@/lib/glm';
 import { syncReportToNotion } from '@/lib/notion';
+import {
+  generatePeriodSummary,
+  getEmptyPeriodMessage,
+  getPeriodTitle,
+  selectPeriodWeeklyReports,
+  type SummaryPeriod,
+} from '@/lib/period-summary';
 import { filterEnabledProjects } from '@/lib/projects';
 import { runReportGenerationPipeline } from '@/lib/report-generator';
 import { useAppStore } from '@/store';
@@ -29,9 +39,43 @@ import type {
   FileChange,
   PlanStepItem,
   Report,
+  ToolCallBlock,
 } from '@/types';
 
-export function useAgentExecutor() {
+export interface DingTalkConfirmRequest {
+  reportId: string;
+  rangeLabel: string;
+}
+
+function formatDurationSec(ms: number | undefined): string | undefined {
+  if (ms === undefined || ms < 0) return undefined;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function mapFillStepsToTools(prefix: string, steps: FillStepProgress[]): ToolCallBlock[] {
+  return steps
+    .filter((s) => s.status !== 'pending')
+    .map((s) => ({
+      id: `${prefix}-${s.id}`,
+      name: 'fill_dingtalk',
+      title: s.title,
+      status: s.status === 'skipped' ? 'done' : s.status === 'pending' ? 'running' : s.status,
+      duration: formatDurationSec(s.durationMs),
+      resultJson: s.detail
+        ? JSON.stringify({ 状态: s.status === 'skipped' ? '跳过' : s.status === 'failed' ? '失败' : '完成', 说明: s.detail })
+        : undefined,
+      thumbnailDataUrl: s.thumbnailDataUrl,
+    }));
+}
+
+export function useAgentExecutor(options?: {
+  onReportGenerated?: (reportId: string, convId: string) => void;
+  requestDingTalkConfirm?: (req: DingTalkConfirmRequest) => Promise<boolean>;
+}) {
+  const onReportGeneratedRef = useRef(options?.onReportGenerated);
+  onReportGeneratedRef.current = options?.onReportGenerated;
+  const requestDingTalkConfirmRef = useRef(options?.requestDingTalkConfirm);
+  requestDingTalkConfirmRef.current = options?.requestDingTalkConfirm;
   const abortRef = useRef<AbortController | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const activeConvIdRef = useRef<string | null>(null);
@@ -150,10 +194,11 @@ export function useAgentExecutor() {
         id: assistantMsgId,
         role: 'assistant',
         createdAt: Date.now(),
-        plan: {
-          title: '计划',
-          running: true,
-          steps: [{ id: 'planning', label: '分析指令并生成执行计划', status: 'running' }],
+        reasoning: {
+          content: '',
+          streaming: true,
+          durationSec: 0,
+          note: '分析指令',
         },
       };
 
@@ -161,7 +206,7 @@ export function useAgentExecutor() {
         ...c,
         updatedAt: Date.now(),
         status: 'working',
-        statusText: 'Working · 规划中',
+        statusText: '进行中 · 规划中',
         messages: [...c.messages, userMsg, assistantMsg],
       }));
 
@@ -214,13 +259,11 @@ export function useAgentExecutor() {
             const rawSnippet = firstErr.rawOutput.trim() || '（空）';
             patchMessage(convId, assistantMsgId, (m) => ({
               ...m,
-              plan: {
-                title: '计划',
-                running: true,
-                steps: [
-                  { id: 'planning-1', label: '第 1 次规划返回非合法 JSON（已记录原文）', status: 'failed' },
-                  { id: 'planning-2', label: '正在重试规划（要求仅返回 JSON 对象）', status: 'running' },
-                ],
+              reasoning: {
+                content: m.reasoning?.content ?? '',
+                streaming: true,
+                durationSec: m.reasoning?.durationSec ?? 1,
+                note: '规划重试中',
               },
               stackTraces: [
                 ...(m.stackTraces ?? []),
@@ -231,10 +274,11 @@ export function useAgentExecutor() {
                 },
               ],
             }));
-            setConvStatus(convId, 'working', 'Working · 规划重试中');
+            setConvStatus(convId, 'working', '进行中 · 规划重试中');
           },
         );
 
+        const showPlan = shouldShowExecutionPlan(plan.steps);
         const planSteps: PlanStepItem[] = plan.steps.map((s, idx) => ({
           id: `step-${idx}`,
           label: s.title || defaultStepTitle(s),
@@ -243,7 +287,13 @@ export function useAgentExecutor() {
 
         patchMessage(convId, assistantMsgId, (m) => ({
           ...m,
-          plan: { title: '计划', steps: planSteps, running: true },
+          reasoning:
+            m.reasoning && !m.reasoning.content.trim()
+              ? undefined
+              : m.reasoning
+                ? { ...m.reasoning, streaming: false }
+                : undefined,
+          ...(showPlan ? { plan: { title: '计划', steps: planSteps, running: true } } : {}),
         }));
 
         const markPlanStep = (idx: number, status: PlanStepItem['status']) => {
@@ -288,7 +338,7 @@ export function useAgentExecutor() {
           if (step.action === 'fetch_commits') {
             fetchedSince = step.since;
             fetchedUntil = step.until;
-            setConvStatus(convId, 'working', 'Working · 读取 Git 提交');
+            setConvStatus(convId, 'working', '进行中 · 读取 Git 提交');
             const targetProjects =
               step.projects && step.projects.length > 0
                 ? scopedProjects.filter((p) =>
@@ -334,7 +384,24 @@ export function useAgentExecutor() {
             patchMessage(convId, assistantMsgId, (m) => ({
               ...m,
               tools: m.tools?.map((t) =>
-                t.id === toolId ? { ...t, status: 'done', duration: dur, terminalOutput } : t,
+                t.id === toolId
+                  ? {
+                      ...t,
+                      status: 'done',
+                      duration: dur,
+                      terminalOutput,
+                      paramsJson: JSON.stringify({
+                        since: step.since,
+                        until: step.until,
+                        repos: targetProjects.length,
+                        author: contextConfig.authorName || '全部作者',
+                      }),
+                      resultJson: JSON.stringify({
+                        commits: fetchedCommits.length,
+                        projects: new Set(fetchedCommits.map((c) => c.project)).size,
+                      }),
+                    }
+                  : t,
               ),
             }));
 
@@ -355,7 +422,7 @@ export function useAgentExecutor() {
             }));
             markPlanStep(i, 'done');
           } else if (step.action === 'generate_report') {
-            setConvStatus(convId, 'working', 'Working · 生成周报');
+            setConvStatus(convId, 'working', '进行中 · 生成周报');
             if (fetchedCommits.length === 0) {
               throw new Error('没有读取到提交记录，无法生成周报');
             }
@@ -492,7 +559,7 @@ export function useAgentExecutor() {
                 reportId: res.report.id,
                 contentSnapshot: res.report.content,
               },
-              suggestions: ['同步到 Notion', '按项目汇总本月工作'],
+              suggestions: ['把这份周报填到钉钉', '同步到 Notion', '按项目汇总本月工作'],
             }));
 
             useAppStore.getState().updateConversation(convId, (c) => ({
@@ -500,9 +567,10 @@ export function useAgentExecutor() {
               reportId: res.report.id,
               draftReportContent: res.report.content,
             }));
+            onReportGeneratedRef.current?.(res.report.id, convId);
             markPlanStep(i, 'done');
           } else if (step.action === 'rewrite_report') {
-            setConvStatus(convId, 'working', 'Working · 改写周报');
+            setConvStatus(convId, 'working', '进行中 · 改写周报');
             if (!latestReport) {
               throw new Error('当前对话还没有可改写的周报，请先生成周报');
             }
@@ -517,9 +585,10 @@ export function useAgentExecutor() {
               signal: controller.signal,
               patchMessage,
             });
+            onReportGeneratedRef.current?.(latestReport.id, convId);
             markPlanStep(i, 'done');
           } else if (step.action === 'query_reports') {
-            setConvStatus(convId, 'working', 'Working · 查询历史周报');
+            setConvStatus(convId, 'working', '进行中 · 查询历史周报');
             const queried = runQueryReportsStep(
               step,
               i,
@@ -534,8 +603,140 @@ export function useAgentExecutor() {
               queriedReports: queried.queriedReports,
             }));
             markPlanStep(i, 'done');
+          } else if (step.action === 'summarize_period') {
+            const period: SummaryPeriod =
+              step.period === 'monthly'
+                ? { kind: 'monthly', year: step.year, month: step.month ?? 1 }
+                : { kind: 'yearly', year: step.year };
+            const periodTitle = getPeriodTitle(period);
+            const periodLabel = period.kind === 'monthly' ? '月度总结' : '年度总结';
+            setConvStatus(convId, 'working', `进行中 · 读取周报`);
+
+            const readT0 = Date.now();
+            const sourceReports = selectPeriodWeeklyReports(
+              useAppStore.getState().reports,
+              period,
+            );
+            const readDur = `${Math.max(1, Date.now() - readT0)}ms`;
+            const readToolId = `read-period-${i}`;
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                {
+                  id: readToolId,
+                  name: 'read_weekly_reports',
+                  title: `${periodTitle} · ${sourceReports.length} 份周报`,
+                  status: 'done',
+                  duration: readDur,
+                  paramsJson: JSON.stringify(period),
+                  resultJson: JSON.stringify({
+                    weeks: sourceReports.length,
+                    reportIds: sourceReports.map((r) => r.id),
+                  }),
+                },
+              ],
+            }));
+
+            if (sourceReports.length === 0) {
+              const emptyMsg = getEmptyPeriodMessage(period);
+              patchMessage(convId, assistantMsgId, (m) => ({
+                ...m,
+                text: `${emptyMsg}，暂时无法生成${periodLabel}。`,
+              }));
+              markPlanStep(i, 'done');
+              continue;
+            }
+
+            setConvStatus(convId, 'working', `进行中 · 生成${periodLabel}`);
+            const sumToolId = `summarize-period-${i}`;
+            const sumStart = Date.now();
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                {
+                  id: sumToolId,
+                  name: 'summarize_period',
+                  title: periodTitle,
+                  status: 'running',
+                },
+              ],
+            }));
+
+            const sumRes = await generatePeriodSummary({
+              reports: useAppStore.getState().reports,
+              period,
+              settings: buildEffectiveSettings(),
+              conversationId: convId,
+              signal: controller.signal,
+              onStage: (stage) => {
+                setConvStatus(convId, 'working', `进行中 · ${stage}`);
+              },
+              onReasoning: (chunk) => {
+                if (!chunk.trim()) return;
+                patchMessage(convId, assistantMsgId, (m) => ({
+                  ...m,
+                  reasoning: {
+                    content: chunk,
+                    streaming: true,
+                    durationSec: Math.max(1, Math.round((Date.now() - sumStart) / 1000)),
+                  },
+                }));
+              },
+            });
+
+            useAppStore.getState().addReport(sumRes.report);
+            latestReport = sumRes.report;
+            const sumGroups = parseReportGroups(sumRes.report.content);
+            const sumItemCount = sumGroups.reduce((n, g) => n + g.items.length, 0);
+            const sumDur = `${Math.max(1, Math.round(sumRes.durationMs / 1000))}s`;
+
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              reasoning: sumRes.reasoning.trim()
+                ? {
+                    content: sumRes.reasoning,
+                    streaming: false,
+                    durationSec: Math.max(1, Math.round(sumRes.durationMs / 1000)),
+                  }
+                : undefined,
+              tools: m.tools?.map((t) =>
+                t.id === sumToolId
+                  ? {
+                      ...t,
+                      status: 'done',
+                      duration: sumDur,
+                      paramsJson: JSON.stringify({
+                        ...period,
+                        weeks: sumRes.sourceReports.length,
+                        compressedByMonth: sumRes.compressedByMonth,
+                      }),
+                      resultJson: JSON.stringify({
+                        chars: sumRes.report.content.length,
+                        items: sumItemCount,
+                        projects: sumRes.report.projects?.length ?? 0,
+                      }),
+                    }
+                  : t,
+              ),
+              reportCard: {
+                reportId: sumRes.report.id,
+                rangeLabel: periodTitle,
+                itemCount: sumItemCount,
+              },
+              suggestions: ['同步到 Notion', '查看最近的历史周报'],
+            }));
+
+            useAppStore.getState().updateConversation(convId, (c) => ({
+              ...c,
+              reportId: sumRes.report.id,
+              draftReportContent: sumRes.report.content,
+            }));
+            onReportGeneratedRef.current?.(sumRes.report.id, convId);
+            markPlanStep(i, 'done');
           } else if (step.action === 'sync_notion') {
-            setConvStatus(convId, 'working', 'Working · 同步 Notion');
+            setConvStatus(convId, 'working', '进行中 · 同步 Notion');
             if (!latestReport) throw new Error('当前对话还没有可同步的周报，请先生成周报');
             const curSettings = useAppStore.getState().settings;
             const t0 = Date.now();
@@ -555,6 +756,97 @@ export function useAgentExecutor() {
               ],
             }));
             toast.success('已同步到 Notion');
+            markPlanStep(i, 'done');
+          } else if (step.action === 'fill_dingtalk') {
+            setConvStatus(convId, 'waiting', '等待确认 · 填写钉钉周报');
+            if (!isTauriDesktop()) {
+              throw new Error(DESKTOP_ONLY_ERROR);
+            }
+            const curState = useAppStore.getState();
+            const targetReport =
+              (step.report_id ? curState.reports.find((r) => r.id === step.report_id) : undefined) ??
+              latestReport ??
+              curState.reports[0];
+            if (!targetReport) {
+              throw new Error('没有找到可填写的周报，请先生成周报后再填到钉钉');
+            }
+            const rangeLabel = `${targetReport.dateRange.start} 至 ${targetReport.dateRange.end}`;
+            const confirmed = requestDingTalkConfirmRef.current
+              ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel })
+              : true;
+            if (!confirmed) {
+              patchMessage(convId, assistantMsgId, (m) => ({
+                ...m,
+                text: `${m.text ? `${m.text}\n\n` : ''}已取消自动填写钉钉周报。`,
+              }));
+              markPlanStep(i, 'done');
+              continue;
+            }
+            setConvStatus(convId, 'working', '进行中 · 填写钉钉周报');
+            const prefix = `dingtalk-${i}`;
+            const fillResult = await runDingTalkFill({
+              reportContent: targetReport.content,
+              settings: curState.settings,
+              signal: controller.signal,
+              onProgress: (fillSteps) => {
+                const active = fillSteps.find((s) => s.status === 'running');
+                if (active) {
+                  setConvStatus(convId, 'working', `钉钉填表 · ${active.title}`);
+                }
+                const mapped = mapFillStepsToTools(prefix, fillSteps);
+                patchMessage(convId, assistantMsgId, (m) => {
+                  const kept = (m.tools ?? []).filter((t) => !t.id.startsWith(`${prefix}-`));
+                  return { ...m, tools: [...kept, ...mapped] };
+                });
+              },
+            });
+            const t = fillResult.timings;
+            const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（截图 ${(t.screenshotMs / 1000).toFixed(1)}s · 看图模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，调用看图模型 ${t.visionCalls} 次）`;
+            if (!fillResult.ok) {
+              if (fillResult.aborted) {
+                patchMessage(convId, assistantMsgId, (m) => ({
+                  ...m,
+                  text: `${m.text ? `${m.text}\n\n` : ''}${fillResult.error}\n\n${timingLine}`,
+                }));
+                markPlanStep(i, 'failed');
+                setConvStatus(convId, 'done', '已取消');
+                return;
+              }
+              patchMessage(convId, assistantMsgId, (m) => ({
+                ...m,
+                text: `${m.text ? `${m.text}\n\n` : ''}自动填写钉钉周报在「${fillResult.failedStep}」失败：${fillResult.error}\n\n${timingLine}`,
+                stackTraces: [
+                  ...(m.stackTraces ?? []),
+                  {
+                    title: `钉钉填表失败：${fillResult.failedStep ?? '未知步骤'}`,
+                    subtitle: fillResult.error,
+                    frames: [fillResult.error ?? '未知错误', timingLine, '请手动完成剩余部分'],
+                  },
+                ],
+              }));
+              markPlanStep(i, 'failed');
+              setConvStatus(convId, 'error', '失败');
+              toast.error('钉钉周报填写未完成', { description: fillResult.error });
+              return;
+            }
+            const bottomDesc =
+              fillResult.filledBottomFields.length > 0
+                ? `底部字段已填：${fillResult.filledBottomFields.join('、')}`
+                : '底部字段保持空模板默认';
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              text: [
+                m.text ? `${m.text}\n` : '',
+                `已将周报（${rangeLabel}）自动填入钉钉「研发四组周报」草稿，共填入 **${fillResult.filledWorkItemCount} 条**工作内容（进度 100%），${bottomDesc}。`,
+                '',
+                `${timingLine}。`,
+                '',
+                '**已停留在草稿状态，未点击提交，请核对无误后手动提交。**',
+              ]
+                .filter((line, idx) => idx > 0 || line !== '')
+                .join('\n'),
+            }));
+            toast.success('钉钉周报草稿已填好', { description: '未点击提交，请核对后手动提交' });
             markPlanStep(i, 'done');
           } else if (step.action === 'answer') {
             setConvStatus(convId, 'working', '正在回答');
@@ -605,7 +897,7 @@ export function useAgentExecutor() {
             }));
             markPlanStep(i, 'done');
           } else if (step.action === 'ask_user') {
-            setConvStatus(convId, 'waiting', 'Waiting for you · 等待你的选择');
+            setConvStatus(convId, 'waiting', '等待确认 · 等待你的选择');
             const chosen = await new Promise<string>((resolve) => {
               pendingQuestionsRef.current.set(assistantMsgId, resolve);
               patchMessage(convId, assistantMsgId, (m) => ({
@@ -645,11 +937,15 @@ export function useAgentExecutor() {
           ...m,
           plan: m.plan ? { ...m.plan, running: false } : undefined,
         }));
-        setConvStatus(convId, 'done', 'Done');
+        setConvStatus(convId, 'done', '完成');
       } catch (error: any) {
         if (error?.name === 'AbortError') {
           patchMessage(convId, assistantMsgId, (m) => ({
             ...m,
+            reasoning: m.reasoning?.content.trim()
+              ? { ...m.reasoning, streaming: false }
+              : undefined,
+            tools: m.tools?.map((t) => (t.status === 'running' ? { ...t, status: 'failed' } : t)),
             plan: m.plan ? { ...m.plan, running: false } : undefined,
             text: `${m.text ? `${m.text}\n\n` : ''}已取消本次执行。`,
           }));
@@ -665,6 +961,10 @@ export function useAgentExecutor() {
 
         patchMessage(convId, assistantMsgId, (m) => ({
           ...m,
+          reasoning: m.reasoning?.content.trim()
+            ? { ...m.reasoning, streaming: false }
+            : undefined,
+          tools: m.tools?.map((t) => (t.status === 'running' ? { ...t, status: 'failed' } : t)),
           plan: m.plan
             ? {
                 ...m.plan,
@@ -696,8 +996,133 @@ export function useAgentExecutor() {
 
   runConversationTurnRef.current = runConversationTurn;
 
+  // 在周报卡片点击「填到钉钉」时直接启动确认 + 填写流程（无需再走一轮规划模型）
+  const runFillDingTalkForReport = useCallback(
+    async (convId: string, reportId: string) => {
+      if (!isTauriDesktop()) {
+        toast.error('无法自动填写钉钉周报', { description: DESKTOP_ONLY_ERROR });
+        return;
+      }
+      const state = useAppStore.getState();
+      const targetReport = state.reports.find((r) => r.id === reportId);
+      if (!targetReport) {
+        toast.error('找不到对应周报');
+        return;
+      }
+      const rangeLabel = `${targetReport.dateRange.start} 至 ${targetReport.dateRange.end}`;
+      const confirmed = requestDingTalkConfirmRef.current
+        ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel })
+        : true;
+      if (!confirmed) return;
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const runToken = crypto.randomUUID();
+      activeRunIdRef.current = runToken;
+      activeConvIdRef.current = convId;
+
+      const userMsg: AgentMessage = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        createdAt: Date.now(),
+        text: `把周报（${rangeLabel}）填到钉钉`,
+      };
+      const assistantMsgId = crypto.randomUUID();
+      const assistantMsg: AgentMessage = {
+        id: assistantMsgId,
+        role: 'assistant',
+        createdAt: Date.now(),
+        tools: [],
+      };
+      useAppStore.getState().updateConversation(convId, (c) => ({
+        ...c,
+        updatedAt: Date.now(),
+        status: 'working',
+        statusText: '进行中 · 填写钉钉周报',
+        messages: [...c.messages, userMsg, assistantMsg],
+      }));
+
+      const prefix = `dingtalk-direct`;
+      try {
+        const fillResult = await runDingTalkFill({
+          reportContent: targetReport.content,
+          settings: useAppStore.getState().settings,
+          signal: controller.signal,
+          onProgress: (fillSteps) => {
+            const active = fillSteps.find((s) => s.status === 'running');
+            if (active) {
+              setConvStatus(convId, 'working', `钉钉填表 · ${active.title}`);
+            }
+            const mapped = mapFillStepsToTools(prefix, fillSteps);
+            patchMessage(convId, assistantMsgId, (m) => ({ ...m, tools: mapped }));
+          },
+        });
+        const t = fillResult.timings;
+        const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（截图 ${(t.screenshotMs / 1000).toFixed(1)}s · 看图模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，调用看图模型 ${t.visionCalls} 次）`;
+        if (!fillResult.ok) {
+          if (fillResult.aborted) {
+            patchMessage(convId, assistantMsgId, (m) => ({
+              ...m,
+              text: `${fillResult.error}\n\n${timingLine}`,
+            }));
+            setConvStatus(convId, 'done', '已取消');
+            return;
+          }
+          patchMessage(convId, assistantMsgId, (m) => ({
+            ...m,
+            text: `自动填写钉钉周报在「${fillResult.failedStep}」失败：${fillResult.error}\n\n${timingLine}`,
+            stackTraces: [
+              {
+                title: `钉钉填表失败：${fillResult.failedStep ?? '未知步骤'}`,
+                subtitle: fillResult.error,
+                frames: [fillResult.error ?? '未知错误', timingLine, '请手动完成剩余部分'],
+              },
+            ],
+          }));
+          setConvStatus(convId, 'error', '失败');
+          toast.error('钉钉周报填写未完成', { description: fillResult.error });
+          return;
+        }
+        const bottomDesc =
+          fillResult.filledBottomFields.length > 0
+            ? `底部字段已填：${fillResult.filledBottomFields.join('、')}`
+            : '底部字段保持空模板默认';
+        patchMessage(convId, assistantMsgId, (m) => ({
+          ...m,
+          text: [
+            `已将周报（${rangeLabel}）自动填入钉钉「研发四组周报」草稿，共填入 **${fillResult.filledWorkItemCount} 条**工作内容（进度 100%），${bottomDesc}。`,
+            '',
+            `${timingLine}。`,
+            '',
+            '**已停留在草稿状态，未点击提交，请核对无误后手动提交。**',
+          ].join('\n'),
+        }));
+        setConvStatus(convId, 'done', '完成');
+        toast.success('钉钉周报草稿已填好', { description: '未点击提交，请核对后手动提交' });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        patchMessage(convId, assistantMsgId, (m) => ({
+          ...m,
+          text: `自动填写钉钉周报出错：${msg}（请手动完成）`,
+          stackTraces: [{ title: '钉钉填表出错', subtitle: msg, frames: [msg, '请手动完成'] }],
+        }));
+        setConvStatus(convId, 'error', '失败');
+        toast.error('钉钉周报填写失败', { description: msg });
+      } finally {
+        if (activeRunIdRef.current === runToken) {
+          abortRef.current = null;
+          activeRunIdRef.current = null;
+          activeConvIdRef.current = null;
+        }
+      }
+    },
+    [patchMessage, setConvStatus],
+  );
+
   return {
     runConversationTurn,
+    runFillDingTalkForReport,
     stopCurrentExecution,
     stopConversationExecution,
     resolveQuestionnaire,

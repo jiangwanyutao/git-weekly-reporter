@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
   ChevronLeftIcon,
@@ -35,6 +36,8 @@ export interface WeeklyActivityHeatmapProps {
   /** 可选：通知外部同步当前选中的周次（例如高亮或清理状态） */
   selectedWeekKey?: string | null;
   onSelectedWeekChange?: (weekKey: string | null) => void;
+  /** 可选：放在总览顶栏的操作按钮（如月度总结 / 年度总结） */
+  headerActions?: ReactNode;
   themeVariant: 'classic' | 'agent';
   className?: string;
 }
@@ -79,6 +82,7 @@ export function WeeklyActivityHeatmap({
   onSelectReport,
   selectedWeekKey: controlledWeekKey,
   onSelectedWeekChange,
+  headerActions,
   themeVariant,
   className,
 }: WeeklyActivityHeatmapProps) {
@@ -287,23 +291,26 @@ export function WeeklyActivityHeatmap({
           )}
         </div>
 
-        {/* 右侧 5 档图例 */}
-        <div
-          aria-label="周报数量图例：从少到多共 5 档"
-          className={cn(
-            'ml-auto flex items-center gap-1 text-[11px]',
-            isAgent ? 'text-[var(--ag-ink3)]' : 'text-muted-foreground',
-          )}
-        >
-          <span>少</span>
-          {([0, 1, 2, 3, 4] as const).map((lvl) => (
-            <span
-              key={lvl}
-              aria-hidden="true"
-              className={cn('h-2.5 w-2.5 rounded-[3px] border', cellLevelClass(lvl, themeVariant))}
-            />
-          ))}
-          <span>多</span>
+        {/* 右侧操作区与 5 档图例 */}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {headerActions && <div className="flex items-center gap-1.5">{headerActions}</div>}
+          <div
+            aria-label="周报数量图例：从少到多共 5 档"
+            className={cn(
+              'flex items-center gap-1 text-[11px]',
+              isAgent ? 'text-[var(--ag-ink3)]' : 'text-muted-foreground',
+            )}
+          >
+            <span>少</span>
+            {([0, 1, 2, 3, 4] as const).map((lvl) => (
+              <span
+                key={lvl}
+                aria-hidden="true"
+                className={cn('h-2.5 w-2.5 rounded-[3px] border', cellLevelClass(lvl, themeVariant))}
+              />
+            ))}
+            <span>多</span>
+          </div>
         </div>
       </div>
 

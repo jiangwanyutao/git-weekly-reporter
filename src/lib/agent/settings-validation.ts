@@ -23,6 +23,29 @@ export function migratePersistedReports(rawReports: unknown): Report[] {
     });
 }
 
+// 将旧版本持久化存储里的英文状态文案统一映射为中文
+export function normalizeConversationStatusText(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/freefall|电脑操作/i.test(trimmed)) return '失败';
+  if (/^done$/i.test(trimmed)) return '完成';
+  if (/^working$/i.test(trimmed)) return '进行中';
+  if (/^working\s*·\s*(.+)$/i.test(trimmed)) {
+    return trimmed.replace(/^working\s*·\s*/i, '进行中 · ');
+  }
+  if (/^running$/i.test(trimmed)) return '运行中';
+  if (/^running\s*·\s*(.+)$/i.test(trimmed)) {
+    return trimmed.replace(/^running\s*·\s*/i, '运行中 · ');
+  }
+  if (/^(?:failed|error)$/i.test(trimmed)) return '失败';
+  if (/^waiting(?:\s+for\s+you)?$/i.test(trimmed)) return '等待确认';
+  if (/^waiting(?:\s+for\s+you)?\s*·\s*(.+)$/i.test(trimmed)) {
+    return trimmed.replace(/^waiting(?:\s+for\s+you)?\s*·\s*/i, '等待确认 · ');
+  }
+  return trimmed;
+}
+
 // 清理历史对话中的遗留字段，确保老对话正常打开且不丢任何对话与正文
 export function migratePersistedConversations(rawConversations: unknown): AgentConversation[] {
   if (!Array.isArray(rawConversations)) return [];
@@ -71,11 +94,9 @@ export function migratePersistedConversations(rawConversations: unknown): AgentC
       );
       const status =
         conv.status === 'waiting' && !hasPendingQuestion ? 'done' : conv.status;
-      let statusText =
-        conv.status === 'waiting' && !hasPendingQuestion ? 'Done' : conv.statusText;
-      if (typeof statusText === 'string' && /freefall|电脑操作/i.test(statusText)) {
-        statusText = '失败';
-      }
+      const rawStatusText =
+        conv.status === 'waiting' && !hasPendingQuestion ? '完成' : conv.statusText;
+      const statusText = normalizeConversationStatusText(rawStatusText);
 
       let tokenEstimate = conv.tokenEstimate;
       if (tokenEstimate && typeof tokenEstimate === 'object') {

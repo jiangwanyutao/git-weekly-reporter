@@ -1,13 +1,15 @@
-import type { Report } from '../../types/index.ts';
+import type { Report, ReportKind } from '../../types/index.ts';
 
 export type HistoryScope = 'all' | 'month';
+export type HistoryKindFilter = 'all' | ReportKind;
 
-// 历史周报的搜索和「全部 / 本月」筛选（纯函数，按创建时间倒序）
+// 历史周报的搜索、「全部 / 本月」与类型筛选（纯函数，按创建时间倒序）
 export function filterAgentHistoryReports(
   reports: Report[],
   query: string,
   scope: HistoryScope,
   now: Date = new Date(),
+  kindFilter: HistoryKindFilter = 'all',
 ): Report[] {
   const q = query.trim().toLowerCase();
   const targetYear = now.getFullYear();
@@ -15,6 +17,10 @@ export function filterAgentHistoryReports(
 
   return reports
     .filter((report) => {
+      if (kindFilter !== 'all') {
+        const kind = report.kind ?? 'weekly';
+        if (kind !== kindFilter) return false;
+      }
       if (scope === 'month') {
         const dt = new Date(report.createdAt);
         if (dt.getFullYear() !== targetYear || dt.getMonth() !== targetMonth) {

@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod backup;
+mod computer;
 mod mcp;
 
 use serde::Serialize;
@@ -936,6 +937,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(ModelRequests::default())
         .manage(mcp::McpState::default())
+        .manage(computer::ComputerState::default())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
@@ -970,7 +972,23 @@ pub fn run() {
             backup::backup_delete,
             backup::backup_read_external,
             backup::backup_write_external,
-            backup::backup_open_dir
+            backup::backup_open_dir,
+            computer::computer_list_windows,
+            computer::computer_find_dingtalk,
+            computer::computer_capture_window,
+            computer::computer_get_uia_tree,
+            computer::computer_click_element,
+            computer::computer_click_point,
+            computer::computer_paste_text,
+            computer::computer_press_key,
+            computer::computer_type_text,
+            computer::computer_scroll,
+            computer::computer_drag,
+            computer::computer_batch_click,
+            computer::computer_batch_click_points,
+            computer::computer_batch_fill_rows,
+            computer::computer_warmup,
+            computer::computer_reset_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

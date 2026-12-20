@@ -334,6 +334,16 @@
   }
 }
 
+/* 改编自 Mellow thinking-loader 8 射线旋转加载动画 */
+@keyframes ag-ray {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.16;
+  }
+}
+
 .ag-drop {
   border-radius: 50% 50% 50% 4px;
   transform: rotate(-45deg);

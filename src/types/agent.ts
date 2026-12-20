@@ -94,6 +94,7 @@ export interface ToolCallBlock {
   terminalOutput?: string;
   paramsJson?: string;
   resultJson?: string;
+  thumbnailDataUrl?: string;
 }
 
 // 对话消息

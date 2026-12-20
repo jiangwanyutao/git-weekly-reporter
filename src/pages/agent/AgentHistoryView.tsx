@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BotIcon,
+  CalendarDaysIcon,
+  CalendarRangeIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
@@ -15,13 +17,25 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import dayjs from 'dayjs';
 import { buildAgentHandoffPrompt } from '@/lib/agent-handoff';
-import { filterAgentHistoryReports, reportExcerpt, type HistoryScope } from '@/lib/agent/history-filter';
+import {
+  filterAgentHistoryReports,
+  reportExcerpt,
+  type HistoryScope,
+} from '@/lib/agent/history-filter';
 import { syncReportToNotion } from '@/lib/notion';
+import {
+  formatReportDisplayTitle,
+  getReportKind,
+  isWeeklyReport,
+  reportKindLabel,
+} from '@/lib/period-summary';
+import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
+import { PeriodReportView } from '@/components/period-report';
 import { WeeklyActivityHeatmap } from '@/components/ui/weekly-activity-heatmap';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store';
 import { useMcpRuntimeStore } from '@/store/mcp-runtime';
-import type { Report } from '@/types';
+import type { Report, ReportKind } from '@/types';
 import { AgentReportContent } from './AgentReportCard';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -32,17 +46,27 @@ interface AgentHistoryViewProps {
 }
 
 function formatRangeTitle(r: Report): string {
-  const start = r.dateRange.start ? dayjs(r.dateRange.start).format('YYYY-MM-DD') : '';
-  const end = r.dateRange.end ? dayjs(r.dateRange.end).format('MM-DD') : '';
-  return start && end ? `${start} 至 ${end}` : start || end || '未命名周期';
+  return formatReportDisplayTitle(r);
 }
 
 function reportStatusBadge(r: Report): { cls: string; text: string } {
   if (r.status === 'failed') {
-    return { cls: 'bg-[rgba(227,54,90,.12)] text-[var(--ag-cutaway-text)]', text: 'Failed' };
+    return { cls: 'bg-[rgba(227,54,90,.12)] text-[var(--ag-cutaway-text)]', text: '失败' };
   }
-  return { cls: 'bg-[rgba(31,169,113,.14)] text-[var(--ag-ok-text)]', text: 'Done' };
+  return { cls: 'bg-[rgba(31,169,113,.14)] text-[var(--ag-ok-text)]', text: '完成' };
 }
+
+const KIND_HEADER_TITLE: Record<ReportKind, string> = {
+  weekly: '历史周报',
+  monthly: '月度总结',
+  yearly: '年度总结',
+};
+
+const KIND_EMPTY_TEXT: Record<ReportKind, string> = {
+  weekly: '还没有生成过周报',
+  monthly: '还没有月度总结',
+  yearly: '还没有年度总结',
+};
 
 export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentHistoryViewProps) {
   const { reports, conversations, settings, deleteReport, updateReport } = useAppStore();
@@ -50,6 +74,17 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
   const mcpLanIp = useMcpRuntimeStore((s) => s.lanIp);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<HistoryScope>('all');
+  const [kindFilter, setKindFilter] = useState<ReportKind>(() => {
+    if (initialReportId) {
+      const target = reports.find((r) => r.id === initialReportId);
+      if (target) return getReportKind(target);
+    }
+    return 'weekly';
+  });
+  const [summaryDialog, setSummaryDialog] = useState<{ open: boolean; mode: 'monthly' | 'yearly' }>({
+    open: false,
+    mode: 'monthly',
+  });
   const [selectedId, setSelectedId] = useState<string | null>(initialReportId ?? null);
   const [pendingDelete, setPendingDelete] = useState<Report | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -58,6 +93,10 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
 
   useEffect(() => {
     if (initialReportId) {
+      const target = reports.find((r) => r.id === initialReportId);
+      if (target) {
+        setKindFilter(getReportKind(target));
+      }
       setSelectedId(initialReportId);
       setQuery('');
       setScope('all');
@@ -73,18 +112,22 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
     return () => window.removeEventListener('keydown', onKey);
   }, [pendingDelete]);
 
+  const kindTotal = useMemo(
+    () => reports.filter((r) => getReportKind(r) === kindFilter).length,
+    [reports, kindFilter],
+  );
+
   const filtered = useMemo(
-    () => filterAgentHistoryReports(reports, query, scope),
-    [reports, query, scope],
+    () => filterAgentHistoryReports(reports, query, scope, undefined, kindFilter),
+    [reports, query, scope, kindFilter],
   );
 
   const selected = useMemo(
     () =>
       filtered.find((r) => r.id === selectedId) ??
-      reports.find((r) => r.id === selectedId) ??
       filtered[0] ??
       null,
-    [filtered, reports, selectedId],
+    [filtered, selectedId],
   );
 
   const linkedConversationId = useMemo(() => {
@@ -229,27 +272,50 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
     <div data-agent-history-view className="flex min-h-0 flex-1 flex-col">
       {/* 顶栏 */}
       <div className="flex h-[46px] shrink-0 items-center gap-2 border-b border-[var(--ag-hair)] pl-[18px] pr-2.5">
-        <h1 className="m-0 text-[13px] font-semibold text-[var(--ag-ink)]">历史周报</h1>
+        <h1 className="m-0 text-[13px] font-semibold text-[var(--ag-ink)]">
+          {KIND_HEADER_TITLE[kindFilter]}
+        </h1>
         <span
           data-agent-hist-total
           className="inline-flex h-5 items-center rounded-[6px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[11px] font-semibold text-[var(--ag-ink2)]"
         >
-          {reports.length}
+          {kindTotal}
         </span>
         <span className="text-xs text-[var(--ag-ink3)]">本地保存，可导出 JSON</span>
         <span className="flex-1" />
+        <button
+          type="button"
+          data-open-monthly-summary
+          onClick={() => setSummaryDialog({ open: true, mode: 'monthly' })}
+          className={btnSm}
+        >
+          <CalendarDaysIcon size={13} />
+          生成月度总结
+        </button>
+        <button
+          type="button"
+          data-open-yearly-summary
+          onClick={() => setSummaryDialog({ open: true, mode: 'yearly' })}
+          className={btnSm}
+        >
+          <CalendarRangeIcon size={13} />
+          生成年度总结
+        </button>
         <button type="button" data-hist-export-all onClick={() => void handleExportAll()} className={btnSm}>
           <DownloadIcon size={13} />
           导出全部
         </button>
       </div>
 
-      {/* 按周查看的总览（共用 WeeklyActivityHeatmap，Agent 主题） */}
+      {/* 按周查看的总览（共用 WeeklyActivityHeatmap，Agent 主题，仅统计周报） */}
       <div className="shrink-0 border-b border-[var(--ag-hair)] px-3 py-2.5">
         <WeeklyActivityHeatmap
           reports={reports}
           selectedReportId={selected?.id ?? null}
-          onSelectReport={(report) => setSelectedId(report.id)}
+          onSelectReport={(report) => {
+            setKindFilter('weekly');
+            setSelectedId(report.id);
+          }}
           themeVariant="agent"
         />
       </div>
@@ -270,51 +336,85 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
                 className="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-[var(--ag-ink)] outline-none placeholder:text-[var(--ag-ink3)]"
               />
             </label>
-            <div
-              role="tablist"
-              aria-label="时间范围"
-              className="inline-flex self-start rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
-            >
-              {(
-                [
-                  ['all', '全部'],
-                  ['month', '本月'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  data-hist-scope={id}
-                  aria-selected={scope === id}
-                  onClick={() => setScope(id)}
-                  className={cn(
-                    'h-6 rounded-[6px] px-2.5 text-[11.5px] font-semibold transition-colors',
-                    scope === id
-                      ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
-                      : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="tablist"
+                aria-label="时间范围"
+                className="inline-flex rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
+              >
+                {(
+                  [
+                    ['all', '全部'],
+                    ['month', '本月'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    data-hist-scope={id}
+                    aria-selected={scope === id}
+                    onClick={() => setScope(id)}
+                    className={cn(
+                      'h-6 rounded-[6px] px-2 text-[11.5px] font-semibold transition-colors',
+                      scope === id
+                        ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
+                        : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div
+                role="tablist"
+                aria-label="报告类型"
+                className="inline-flex rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
+              >
+                {(
+                  [
+                    ['weekly', '周报'],
+                    ['monthly', '月度总结'],
+                    ['yearly', '年度总结'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    data-hist-kind={id}
+                    aria-selected={kindFilter === id}
+                    onClick={() => setKindFilter(id)}
+                    className={cn(
+                      'h-6 rounded-[6px] px-2 text-[11.5px] font-semibold transition-colors',
+                      kindFilter === id
+                        ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
+                        : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           <div data-hist-items className="no-scrollbar flex-1 overflow-y-auto p-1.5">
             {filtered.length === 0 ? (
               <div className="px-3 py-12 text-center text-[12.5px] text-[var(--ag-ink3)]">
-                {reports.length === 0 ? '还没有生成过周报' : '没有找到相关周报'}
+                {kindTotal === 0 ? KIND_EMPTY_TEXT[kindFilter] : '没有找到相关报告'}
               </div>
             ) : (
               filtered.map((r) => {
                 const isSel = selected?.id === r.id;
                 const badge = reportStatusBadge(r);
+                const kind = getReportKind(r);
                 return (
                   <button
                     key={r.id}
                     type="button"
                     data-hist-item={r.id}
+                    data-report-kind={kind}
                     aria-current={isSel ? 'true' : 'false'}
                     onClick={() => setSelectedId(r.id)}
                     className={cn(
@@ -336,6 +436,19 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
                       {reportExcerpt(r.content)}
                     </p>
                     <span className="flex flex-wrap items-center gap-1">
+                      <span
+                        data-report-kind-badge={kind}
+                        className={cn(
+                          'inline-flex h-5 items-center rounded-[6px] px-1.5 text-[11px] font-semibold',
+                          kind === 'monthly'
+                            ? 'bg-[rgba(94,155,255,.14)] text-[var(--ag-sky)]'
+                            : kind === 'yearly'
+                              ? 'bg-[rgba(242,166,0,.15)] text-[var(--ag-hold-deep)]'
+                              : 'border border-[var(--ag-hair)] bg-[var(--ag-card)] text-[var(--ag-ink2)]',
+                        )}
+                      >
+                        {reportKindLabel(kind)}
+                      </span>
                       {r.totalCommits !== undefined && (
                         <span className="inline-flex h-5 items-center rounded-[6px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[11px] font-semibold text-[var(--ag-ink2)]">
                           {r.totalCommits} 提交
@@ -379,10 +492,13 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
               <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-[var(--ag-hair)] px-5 pb-3.5 pt-4">
                 <div className="min-w-[160px] flex-1">
                   <h2 className="m-0 text-[15px] font-semibold text-[var(--ag-ink)]">
-                    {formatRangeTitle(selected)} 周报
+                    {isWeeklyReport(selected) ? `${formatRangeTitle(selected)} 周报` : formatRangeTitle(selected)}
                   </h2>
                   <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-[var(--ag-ink3)]">
                     <span>生成于 {dayjs(selected.createdAt).format('MM-DD HH:mm')}</span>
+                    {selected.sourceReportIds && selected.sourceReportIds.length > 0 && (
+                      <span>汇总 {selected.sourceReportIds.length} 周周报</span>
+                    )}
                     {selected.totalCommits !== undefined && <span>{selected.totalCommits} 提交</span>}
                     {selected.projects && selected.projects.length > 0 && (
                       <span>{selected.projects.join('、')}</span>
@@ -424,17 +540,19 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
                     {copiedId === selected.id ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                     <span className="hist-btn-label">{copiedId === selected.id ? '已复制' : '复制'}</span>
                   </button>
-                  <button
-                    type="button"
-                    data-hist-act="copy-agent"
-                    title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
-                    aria-label="复制给智能体"
-                    onClick={() => void handleCopyForAgent(selected)}
-                    className={cn(btnSm, 'hist-act-btn', copiedAgentId === selected.id && 'text-[var(--ag-ok-text)]')}
-                  >
-                    {copiedAgentId === selected.id ? <CheckIcon size={13} /> : <BotIcon size={13} />}
-                    <span className="hist-btn-label">{copiedAgentId === selected.id ? '已复制' : '复制给智能体'}</span>
-                  </button>
+                  {isWeeklyReport(selected) && (
+                    <button
+                      type="button"
+                      data-hist-act="copy-agent"
+                      title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
+                      aria-label="复制给智能体"
+                      onClick={() => void handleCopyForAgent(selected)}
+                      className={cn(btnSm, 'hist-act-btn', copiedAgentId === selected.id && 'text-[var(--ag-ok-text)]')}
+                    >
+                      {copiedAgentId === selected.id ? <CheckIcon size={13} /> : <BotIcon size={13} />}
+                      <span className="hist-btn-label">{copiedAgentId === selected.id ? '已复制' : '复制给智能体'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-hist-act="notion"
@@ -475,23 +593,44 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ag-hair)] px-5 py-2.5 text-xs text-[var(--ag-ink2)]">
-                <span
-                  className={cn(
-                    'inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-semibold',
-                    reportStatusBadge(selected).cls,
-                  )}
-                >
-                  {reportStatusBadge(selected).text}
-                </span>
-                <span>Notion：{selected.notionSynced ? '已同步' : '未同步'}</span>
-              </div>
+              {isWeeklyReport(selected) ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ag-hair)] px-5 py-2.5 text-xs text-[var(--ag-ink2)]">
+                    <span
+                      className={cn(
+                        'inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-semibold',
+                        reportStatusBadge(selected).cls,
+                      )}
+                    >
+                      {reportStatusBadge(selected).text}
+                    </span>
+                    <span>Notion：{selected.notionSynced ? '已同步' : '未同步'}</span>
+                  </div>
 
-              <div className="flex-1 overflow-y-auto px-7 pb-7 pt-4">
-                <div className="max-w-[760px]">
-                  <AgentReportContent content={selected.content} citations={selected.citations} />
+                  <div className="flex-1 overflow-y-auto px-7 pb-7 pt-4">
+                    <div className="max-w-[760px]">
+                      <AgentReportContent
+                        content={selected.content}
+                        kind={selected.kind}
+                        citations={selected.citations}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <PeriodReportView
+                    report={selected}
+                    themeVariant="agent"
+                    onRegenerated={(next) => {
+                      setKindFilter(getReportKind(next));
+                      setScope('all');
+                      setQuery('');
+                      setSelectedId(next.id);
+                    }}
+                  />
                 </div>
-              </div>
+              )}
             </>
           ) : (
             <div className="m-auto text-[12.5px] text-[var(--ag-ink3)]">
@@ -502,6 +641,19 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
       </div>
 
       {/* 删除确认弹窗 */}
+      <PeriodSummaryDialog
+        open={summaryDialog.open}
+        mode={summaryDialog.mode}
+        onOpenChange={(open) => setSummaryDialog((prev) => ({ ...prev, open }))}
+        onCreated={(report) => {
+          setKindFilter(getReportKind(report));
+          setScope('all');
+          setQuery('');
+          setSelectedId(report.id);
+        }}
+        themeVariant="agent"
+      />
+
       {pendingDelete && (
         <div
           data-hist-delete-modal

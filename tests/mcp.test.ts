@@ -543,6 +543,7 @@ test('list_reports 支持单日期命中、范围命中、无匹配说明、倒�
   );
   assert.deepEqual(byDate.reports[0], {
     id: 'rep-dec-w2-mcp',
+    kind: 'weekly',
     dateRange: { start: '2026-12-14', end: '2026-12-18' },
     createdAt: 4000,
     status: 'generated',
@@ -682,6 +683,7 @@ test('get_report 返回单份周报完整内容并在找不到或参数缺失时
   >;
   assert.deepEqual(got, {
     id: 'rep-target',
+    kind: 'weekly',
     dateRange: { start: '2026-12-14', end: '2026-12-18' },
     createdAt: 5000,
     status: 'generated',
@@ -692,6 +694,27 @@ test('get_report 返回单份周报完整内容并在找不到或参数缺失时
     source: { kind: 'mcp', client: 'Codex' },
     content: '# 完整周报正文\n\n- 完成 list_reports 与 get_report',
   });
+
+  // 月度总结在 list_reports 与 get_report 中应原样返回 kind 与 sourceReportIds
+  state.reports.push({
+    id: 'rep-monthly-dec',
+    kind: 'monthly',
+    sourceReportIds: ['rep-target'],
+    createdAt: 6000,
+    dateRange: { start: '2026-12-01', end: '2026-12-31' },
+    content: '## 阿尔法平台\n- 完成月度总结能力',
+    status: 'generated',
+    projects: ['阿尔法平台'],
+    totalCommits: 9,
+  });
+  const gotMonthly = (await executeMcpTool(
+    'get_report',
+    { id: 'rep-monthly-dec' },
+    state,
+    deps,
+  )) as Record<string, unknown>;
+  assert.equal(gotMonthly.kind, 'monthly');
+  assert.deepEqual(gotMonthly.sourceReportIds, ['rep-target']);
 
   await assert.rejects(
     () => executeMcpTool('get_report', { id: 'not-found-id' }, state, deps),

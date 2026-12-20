@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@yusufceng1z/ding-react';
 import {
   RefreshCwIcon,
-  SparklesIcon,
+  FilePenIcon,
   XIcon,
   CheckIcon,
   GitCommitHorizontalIcon,
@@ -38,6 +38,7 @@ import dayjs from 'dayjs';
 import { DatePickerWithRange } from '@/components/ui/date-range-picker';
 import { DateRange } from 'react-day-picker';
 import ReactMarkdown from 'react-markdown';
+import { ReportContent } from '@/components/ReportContent';
 import { cn, projectDot } from '@/lib/utils';
 
 // 取所在自然周的周一。用原生 day()（0=周日）自己算，不走 startOf('week')——
@@ -483,7 +484,12 @@ export default function Dashboard() {
               </span>
             </div>
             <div className="ml-auto flex gap-1">
-              <Button variant="ghost" size="sm" onClick={() => setSelectedHashes(new Set(logs.map((l) => l.hash)))} disabled={logs.length === 0}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedHashes(new Set(logs.map((l) => l.hash)))}
+                disabled={logs.length === 0 || selectedHashes.size === logs.length}
+              >
                 全选
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setSelectedHashes(new Set())} disabled={selectedHashes.size === 0}>
@@ -615,7 +621,7 @@ export default function Dashboard() {
                     title={activeTemplateName}
                     className="h-9 w-auto max-w-[150px] gap-1.5 overflow-hidden text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
                   >
-                    <SparklesIcon size={14} className="text-muted-foreground" />
+                    <FileTextIcon size={14} className="text-muted-foreground" />
                     <SelectValue placeholder="提示词模板" />
                   </SelectTrigger>
                   <SelectContent>
@@ -644,7 +650,7 @@ export default function Dashboard() {
                   </Button>
                 ) : (
                   <Button className="shrink-0 whitespace-nowrap" onClick={handleGenerate} disabled={selectedLogs.length === 0}>
-                    <SparklesIcon size={16} />
+                    <FilePenIcon size={16} />
                     生成周报
                   </Button>
                 )}
@@ -691,12 +697,19 @@ export default function Dashboard() {
                     <ReasoningContent>{reasoning}</ReasoningContent>
                   </Reasoning>
                 )}
-                {generatedReport && (
-                  <div className="report-md">
-                    <ReactMarkdown>{generatedReport}</ReactMarkdown>
-                    {generating && <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-primary align-[-2px]" />}
-                  </div>
-                )}
+                {generatedReport &&
+                  (generating ? (
+                    <div className="report-md">
+                      <ReactMarkdown>{generatedReport}</ReactMarkdown>
+                      <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-primary align-[-2px]" />
+                    </div>
+                  ) : (
+                    <ReportContent
+                      content={generatedReport}
+                      kind={lastReport?.kind ?? 'weekly'}
+                      themeVariant="classic"
+                    />
+                  ))}
                 {!generatedReport && generating && (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <LoaderCircleIcon size={16} className="animate-spin" /> 正在思考并撰写周报…
@@ -707,7 +720,7 @@ export default function Dashboard() {
           ) : (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 overflow-y-auto px-8 py-4 text-center text-muted-foreground">
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent text-accent-foreground">
-                <SparklesIcon size={24} />
+                <FileTextIcon size={24} />
               </div>
               <p className="font-semibold text-foreground">还没有生成周报</p>
               <p className="text-[13px] leading-relaxed">
@@ -718,7 +731,7 @@ export default function Dashboard() {
               </p>
               {selectedLogs.length > 0 && (
                 <Button className="mt-1.5" onClick={handleGenerate}>
-                  <SparklesIcon size={16} />
+                  <FilePenIcon size={16} />
                   立即生成
                 </Button>
               )}

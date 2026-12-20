@@ -17,11 +17,15 @@ interface McpToolCallPayload {
   client?: string;
 }
 
-export async function startMcpServer(config: McpSettings): Promise<string> {
+export async function startMcpServer(
+  config: McpSettings,
+  options?: { retryOnAddrInUse?: boolean },
+): Promise<string> {
   return invoke<string>('mcp_start', {
     host: config.host,
     port: config.port,
     token: config.token,
+    retryOnAddrInUse: options?.retryOnAddrInUse ?? false,
   });
 }
 
@@ -46,7 +50,10 @@ export async function refreshMcpStatus(): Promise<McpStatus | null> {
 }
 
 // 按指定 MCP 配置启动或停止服务，失败时记录错误并用 Ding 提示原文
-export async function applyMcpSettings(mcp: McpSettings): Promise<{ ok: boolean; error?: string }> {
+export async function applyMcpSettings(
+  mcp: McpSettings,
+  options?: { retryOnAddrInUse?: boolean },
+): Promise<{ ok: boolean; error?: string }> {
   if (!isTauri) return { ok: true };
   const runtime = useMcpRuntimeStore.getState();
 
@@ -72,7 +79,7 @@ export async function applyMcpSettings(mcp: McpSettings): Promise<{ ok: boolean;
   }
 
   try {
-    await startMcpServer(effective);
+    await startMcpServer(effective, options);
     runtime.setStartError(null);
     await refreshMcpStatus();
     return { ok: true };

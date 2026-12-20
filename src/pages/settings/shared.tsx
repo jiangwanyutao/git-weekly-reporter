@@ -171,6 +171,8 @@ export function computeDirtySections(local: AppSettings, saved: AppSettings): Re
     projects: local.authorName !== saved.authorName,
     models:
       local.activeProviderId !== saved.activeProviderId ||
+      (local.visionProviderId ?? '') !== (saved.visionProviderId ?? '') ||
+      (local.visionModel ?? '') !== (saved.visionModel ?? '') ||
       JSON.stringify(local.providers) !== JSON.stringify(saved.providers),
     prompts:
       local.promptTemplateId !== saved.promptTemplateId ||

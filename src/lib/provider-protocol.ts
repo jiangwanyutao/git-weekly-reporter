@@ -22,21 +22,75 @@ export function buildEndpoint(provider: ModelProvider, stream = false): string {
   return url.toString();
 }
 
+// 解析 base64 data URL（如 data:image/jpeg;base64,...），格式非法直接报错
+export function parseImageDataUrl(dataUrl: string): { mimeType: string; data: string } {
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(dataUrl.trim());
+  if (!match) {
+    throw new Error('图片格式无效，必须提供 base64 编码的 data:image/... URL');
+  }
+  return { mimeType: match[1], data: match[2].replace(/\s+/g, '') };
+}
+
 export function buildRequestBody(
   protocol: ProviderProtocol, model: string, prompt: string, stream: boolean,
-  maxTokens = stream ? 32768 : 64, disableThinking = false,
+  maxTokens = stream ? 32768 : 64, disableThinking = false, images?: string[],
 ): Record<string, unknown> {
   const temperature = stream ? 0.3 : 1.0;
-  if (protocol === 'gemini') return {
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: { temperature, maxOutputTokens: maxTokens },
-  };
-  if (protocol === 'responses') return {
-    model, input: [{ role: 'user', content: prompt }], stream,
-    temperature, max_output_tokens: maxTokens,
-  };
+  const imageList = images?.filter((item) => item.trim().length > 0) ?? [];
+  const hasImages = imageList.length > 0;
+
+  if (protocol === 'gemini') {
+    const parts: Record<string, unknown>[] = hasImages
+      ? [
+          ...imageList.map((url) => {
+            const { mimeType, data } = parseImageDataUrl(url);
+            return { inline_data: { mime_type: mimeType, data } };
+          }),
+          { text: prompt },
+        ]
+      : [{ text: prompt }];
+    return {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature, maxOutputTokens: maxTokens },
+    };
+  }
+  if (protocol === 'responses') {
+    const content: unknown = hasImages
+      ? [
+          { type: 'input_text', text: prompt },
+          ...imageList.map((url) => {
+            parseImageDataUrl(url);
+            return { type: 'input_image', image_url: url.trim() };
+          }),
+        ]
+      : prompt;
+    return {
+      model, input: [{ role: 'user', content }], stream,
+      temperature, max_output_tokens: maxTokens,
+    };
+  }
+  const messageContent: unknown = !hasImages
+    ? prompt
+    : protocol === 'anthropic'
+      ? [
+          ...imageList.map((url) => {
+            const { mimeType, data } = parseImageDataUrl(url);
+            return {
+              type: 'image',
+              source: { type: 'base64', media_type: mimeType, data },
+            };
+          }),
+          { type: 'text', text: prompt },
+        ]
+      : [
+          { type: 'text', text: prompt },
+          ...imageList.map((url) => {
+            parseImageDataUrl(url);
+            return { type: 'image_url', image_url: { url: url.trim() } };
+          }),
+        ];
   const body: Record<string, unknown> = {
-    model, messages: [{ role: 'user', content: prompt }], stream,
+    model, messages: [{ role: 'user', content: messageContent }], stream,
     temperature, max_tokens: maxTokens,
   };
   if (protocol === 'glm') body.thinking = { type: 'enabled' };

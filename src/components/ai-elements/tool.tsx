@@ -9,14 +9,17 @@ import {
 import { cn } from "@/lib/utils";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import {
+  CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
   CircleCheckIcon,
   CircleIcon,
   CircleXIcon,
   ClockIcon,
   WrenchIcon,
 } from "@animateicons/react/lucide";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { isValidElement } from "react";
 import { CodeBlock } from "./code-block";
 
@@ -46,16 +49,16 @@ export type ToolHeaderProps = {
 
 export const getStatusBadge = (status: ToolPart["state"] | string) => {
   const labels: Record<string, string> = {
-    "input-streaming": "Pending",
-    "input-available": "Running",
-    "approval-requested": "Awaiting Approval",
-    "approval-responded": "Responded",
-    "output-available": "Completed",
-    "output-error": "Error",
-    "output-denied": "Denied",
-    "running": "Running",
-    "completed": "Completed",
-    "failed": "Error",
+    "input-streaming": "等待中",
+    "input-available": "运行中",
+    "approval-requested": "等待确认",
+    "approval-responded": "已回应",
+    "output-available": "完成",
+    "output-error": "失败",
+    "output-denied": "已拒绝",
+    "running": "运行中",
+    "completed": "完成",
+    "failed": "失败",
   };
 
   const icons: Record<string, ReactNode> = {
@@ -126,8 +129,8 @@ export type ToolInputProps = ComponentProps<"div"> & {
 
 export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
   <div className={cn("space-y-2 overflow-hidden p-4", className)} {...props}>
-    <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-      Parameters
+    <h4 className="font-medium text-muted-foreground text-xs tracking-wide">
+      参数
     </h4>
     <div className="rounded-md bg-muted/50">
       <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
@@ -162,8 +165,8 @@ export const ToolOutput = ({
 
   return (
     <div className={cn("space-y-2 p-4", className)} {...props}>
-      <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-        {errorText ? "Error" : "Result"}
+      <h4 className="font-medium text-muted-foreground text-xs tracking-wide">
+        {errorText ? "错误" : "结果"}
       </h4>
       <div
         className={cn(
@@ -179,3 +182,213 @@ export const ToolOutput = ({
     </div>
   );
 };
+
+// 参照 shadcn AI Elements Tool（Trace 结构）与 Mellow tool-call-card 改写的单行可展开工具调用行（--ag-* 令牌）
+export interface AgentToolTraceProps {
+  name: string;
+  title?: string;
+  status: "running" | "done" | "failed";
+  duration?: string;
+  terminalOutput?: string;
+  paramsJson?: string;
+  resultJson?: string;
+  /** 可选截图缩略图（data:image/...），展开后预览 */
+  thumbnailDataUrl?: string;
+  /** 可选自定义展示标题（如整理提交步骤摘要），不传则按状态自动拼接「正在运行/已运行/运行失败」 */
+  customLabel?: string;
+  /** 可选子步骤列表（供整理提交等 Trace 行复用同一组件） */
+  subSteps?: { label: string; badge?: string; status: "done" | "running" | "failed" }[];
+  dataAttrName?: string;
+}
+
+function formatJsonPretty(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+export function AgentToolTrace({
+  name,
+  title,
+  status,
+  duration,
+  terminalOutput,
+  paramsJson,
+  resultJson,
+  thumbnailDataUrl,
+  customLabel,
+  subSteps,
+  dataAttrName,
+}: AgentToolTraceProps) {
+  const [open, setOpen] = useState(false);
+  const hasOutput = Boolean(
+    terminalOutput || paramsJson || resultJson || thumbnailDataUrl || (subSteps && subSteps.length > 0),
+  );
+  const isRunning = status === "running";
+  const verb = isRunning ? "正在运行" : status === "failed" ? "运行失败" : "已运行";
+
+  return (
+    <div
+      data-agent-tool={dataAttrName ?? name}
+      data-tool-status={status}
+      className="flex flex-col"
+    >
+      <button
+        type="button"
+        disabled={!hasOutput}
+        aria-expanded={hasOutput ? open : undefined}
+        onClick={() => hasOutput && setOpen((v) => !v)}
+        className={cn(
+          "flex min-h-[28px] w-full items-center gap-2 rounded-[8px] px-2 py-1 text-left text-[12.5px] transition-colors",
+          hasOutput
+            ? "cursor-pointer text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]"
+            : "cursor-default text-[var(--ag-ink2)]",
+        )}
+      >
+        {/* 状态图标 */}
+        <span className="grid h-[18px] w-[18px] shrink-0 place-items-center" aria-hidden="true">
+          {isRunning ? (
+            <span className="h-[11px] w-[11px] animate-spin rounded-full border-2 border-[var(--ag-hair-strong)] border-t-[var(--ag-canopy)]" />
+          ) : status === "failed" ? (
+            <CircleAlertIcon size={14} className="text-[var(--ag-cutaway)]" />
+          ) : (
+            <CheckIcon size={14} className="text-[var(--ag-landed)]" />
+          )}
+        </span>
+
+        {/* 标题（运行中带 ag-shimmer 流光扫过效果） */}
+        <span className="min-w-0 flex-1 truncate">
+          {customLabel ? (
+            <span
+              data-shimmer-label={isRunning ? "" : undefined}
+              className={cn(
+                isRunning
+                  ? "ag-shimmer font-medium"
+                  : status === "failed"
+                    ? "text-[var(--ag-cutaway-text)]"
+                    : "text-[var(--ag-ink)]",
+              )}
+            >
+              {customLabel}
+            </span>
+          ) : isRunning ? (
+            <span data-shimmer-label className="ag-shimmer font-medium">
+              {verb} {name}
+              {title ? ` · ${title}` : ""}
+            </span>
+          ) : (
+            <span className={status === "failed" ? "text-[var(--ag-cutaway-text)]" : undefined}>
+              {verb}{" "}
+              <b
+                className={cn(
+                  "font-semibold",
+                  status === "failed" ? "text-[var(--ag-cutaway-text)]" : "text-[var(--ag-ink)]",
+                )}
+              >
+                {name}
+              </b>
+              {title ? ` · ${title}` : ""}
+            </span>
+          )}
+        </span>
+
+        {/* 耗时 */}
+        {duration && (
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ag-ink3)]">
+            {duration}
+          </span>
+        )}
+
+        {/* 仅在有参数或输出时显示展开箭头 */}
+        {hasOutput && (
+          <ChevronRightIcon
+            size={13}
+            className={cn(
+              "shrink-0 text-[var(--ag-ink3)] transition-transform",
+              open && "rotate-90",
+            )}
+          />
+        )}
+      </button>
+
+      {/* Trace 折叠详情区：左侧细竖线串联参数与结果 */}
+      {hasOutput && open && (
+        <div
+          data-agent-tool-output
+          className="mb-1.5 ml-[17px] mt-0.5 flex flex-col gap-1.5 border-l border-[var(--ag-hair)] pl-3.5"
+        >
+          {subSteps && subSteps.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              {subSteps.map((s, idx) => (
+                <div
+                  key={idx}
+                  className="flex min-h-[24px] items-center gap-2 rounded-[6px] px-1.5 py-0.5 text-[12px] text-[var(--ag-ink2)]"
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                      s.status === "failed"
+                        ? "bg-[var(--ag-cutaway)]"
+                        : s.status === "running"
+                          ? "bg-[var(--ag-canopy)] ag-breathe"
+                          : "bg-[var(--ag-landed)]",
+                    )}
+                  />
+                  <span>{s.label}</span>
+                  {s.badge && (
+                    <span className="inline-flex h-[18px] items-center rounded-[5px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[10.5px] font-semibold text-[var(--ag-ink2)]">
+                      {s.badge}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {terminalOutput && (
+            <pre
+              data-agent-terminal
+              className="no-scrollbar max-h-[220px] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-[10px] bg-[#15171c] px-3 py-2.5 font-mono text-[11px] leading-[1.65] text-[#d8dbe2]"
+            >
+              {terminalOutput}
+            </pre>
+          )}
+
+          {paramsJson && (
+            <div className="overflow-hidden rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-sunken)]">
+              <div className="border-b border-[var(--ag-hair)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--ag-ink3)]">
+                参数
+              </div>
+              <pre className="no-scrollbar m-0 max-h-[140px] overflow-auto whitespace-pre-wrap px-2.5 py-1.5 font-mono text-[11px] leading-[1.55] text-[var(--ag-ink2)]">
+                {formatJsonPretty(paramsJson)}
+              </pre>
+            </div>
+          )}
+
+          {resultJson && (
+            <div className="overflow-hidden rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-sunken)]">
+              <div className="border-b border-[var(--ag-hair)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--ag-ink3)]">
+                结果
+              </div>
+              <pre className="no-scrollbar m-0 max-h-[160px] overflow-auto whitespace-pre-wrap px-2.5 py-1.5 font-mono text-[11px] leading-[1.55] text-[var(--ag-ink2)]">
+                {formatJsonPretty(resultJson)}
+              </pre>
+            </div>
+          )}
+
+          {thumbnailDataUrl && (
+            <div className="overflow-hidden rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-sunken)] p-1.5">
+              <img
+                src={thumbnailDataUrl}
+                alt={`${title || name} 截图`}
+                className="max-h-[200px] w-auto rounded-[6px] border border-[var(--ag-hair)] object-contain"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -81,7 +81,7 @@ function McpBridgeHost() {
       mcpStartupSynced = true;
       const mcp = useAppStore.getState().settings.mcp;
       if (mcp.enabled) {
-        void applyMcpSettings(mcp);
+        void applyMcpSettings(mcp, { retryOnAddrInUse: true });
       }
     };
 

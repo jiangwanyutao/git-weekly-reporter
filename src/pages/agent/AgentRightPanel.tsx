@@ -1,15 +1,27 @@
 import { useMemo, useState } from 'react';
 import {
+  BotIcon,
+  CheckIcon,
   ChevronRightIcon,
+  CopyIcon,
   FileIcon,
   FilePlusIcon,
+  FileTextIcon,
   FolderIcon,
   PanelRightIcon,
+  SendIcon,
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
+import { buildAgentHandoffPrompt } from '@/lib/agent-handoff';
+import { parseReportGroups } from '@/lib/agent/citations';
+import { isWeeklyReport } from '@/lib/period-summary';
+import { PeriodReportView } from '@/components/period-report';
+import { useMcpRuntimeStore } from '@/store/mcp-runtime';
 import { AgentReportContent } from './AgentReportCard';
-import type { AgentConversation, FileChange, Report } from '@/types';
+import type { AgentConversation, AppSettings, FileChange, Report } from '@/types';
 import { cn } from '@/lib/utils';
+
+export type RightPanelTab = 'report' | 'overview' | 'files';
 
 interface TreeNode {
   name: string;
@@ -91,23 +103,42 @@ function renderTreeNodes(node: TreeNode, prefix: string) {
 interface AgentRightPanelProps {
   open: boolean;
   overlay?: boolean;
+  activeTab: RightPanelTab;
+  onTabChange: (tab: RightPanelTab) => void;
   conversation: AgentConversation | null;
   report: Report | null;
+  settings: AppSettings;
   templateName: string;
   onClose: () => void;
   onViewDetail: (reportId: string) => void;
+  onFillDingTalk?: (reportId: string) => void;
 }
 
 export function AgentRightPanel({
   open,
   overlay = false,
+  activeTab,
+  onTabChange,
   conversation,
   report,
+  settings,
   templateName,
   onClose,
   onViewDetail,
+  onFillDingTalk,
 }: AgentRightPanelProps) {
-  const [activeTab, setActiveTab] = useState<'report' | 'files'>('report');
+  const mcpStatus = useMcpRuntimeStore((s) => s.status);
+  const mcpLanIp = useMcpRuntimeStore((s) => s.lanIp);
+  const [copiedReport, setCopiedReport] = useState(false);
+  const [copiedAgent, setCopiedAgent] = useState(false);
+
+  const reportItemCount = useMemo(
+    () =>
+      report
+        ? parseReportGroups(report.content).reduce((sum, g) => sum + g.items.length, 0)
+        : 0,
+    [report],
+  );
 
   const filesByProject = useMemo(() => {
     const map = new Map<string, FileChange[]>();
@@ -132,7 +163,31 @@ export function AgentRightPanel({
   const handleCopy = () => {
     if (!report) return;
     navigator.clipboard.writeText(report.content).then(
-      () => toast.success('已复制周报正文'),
+      () => {
+        setCopiedReport(true);
+        window.setTimeout(() => setCopiedReport(false), 1600);
+        toast.success('已复制周报正文');
+      },
+      () => toast.error('复制失败', { description: '没有允许读写剪贴板' }),
+    );
+  };
+
+  const handleCopyForAgent = () => {
+    if (!report) return;
+    const result = buildAgentHandoffPrompt(report, settings.mcp, {
+      mcpUrl: mcpStatus?.running ? mcpStatus.url : null,
+      lanIp: mcpLanIp,
+    });
+    if (!result.ok) {
+      toast.error('MCP 服务未启用', { description: result.error });
+      return;
+    }
+    navigator.clipboard.writeText(result.prompt).then(
+      () => {
+        setCopiedAgent(true);
+        window.setTimeout(() => setCopiedAgent(false), 1600);
+        toast.success('已复制给智能体', { description: '智能体提示词已复制到剪贴板' });
+      },
       () => toast.error('复制失败', { description: '没有允许读写剪贴板' }),
     );
   };
@@ -156,11 +211,12 @@ export function AgentRightPanel({
       <aside
         data-agent-right-panel
         data-overlay={overlay ? 'true' : 'false'}
+        data-active-tab={activeTab}
         className={cn(
           'flex shrink-0 flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair)] bg-[var(--ag-surface)]',
           overlay
-            ? 'absolute bottom-0 right-0 top-0 z-40 w-[min(336px,calc(100%-24px))] shadow-[var(--ag-shadow)]'
-            : 'w-[336px]',
+            ? 'absolute bottom-0 right-0 top-0 z-40 w-[min(360px,calc(100%-24px))] shadow-[var(--ag-shadow)]'
+            : 'w-[356px]',
         )}
       >
       <div className="flex h-[46px] shrink-0 items-center gap-1 border-b border-[var(--ag-hair)] pl-2.5 pr-2">
@@ -171,7 +227,8 @@ export function AgentRightPanel({
         >
           {(
             [
-              ['report', '本次周报'],
+              ['report', '周报'],
+              ['overview', '概况'],
               ['files', '涉及改动'],
             ] as const
           ).map(([id, label]) => (
@@ -181,9 +238,9 @@ export function AgentRightPanel({
               role="tab"
               data-right-tab={id}
               aria-selected={activeTab === id}
-              onClick={() => setActiveTab(id)}
+              onClick={() => onTabChange(id)}
               className={cn(
-                'h-6 rounded-[6px] px-2.5 text-[11.5px] font-semibold transition-colors',
+                'h-6 whitespace-nowrap rounded-[6px] px-2.5 text-[11.5px] font-semibold transition-colors',
                 activeTab === id
                   ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
                   : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
@@ -205,12 +262,100 @@ export function AgentRightPanel({
       </div>
 
       {activeTab === 'report' ? (
-        <div data-right-panel-body="report" className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-3">
+        <div
+          data-right-panel-body="report"
+          data-right-report-id={report?.id ?? ''}
+          data-right-report-items={reportItemCount}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {report ? (
+            <>
+              <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--ag-hair)] bg-[var(--ag-card)]/60 px-2.5 py-2">
+                <button
+                  type="button"
+                  data-right-report-copy
+                  onClick={handleCopy}
+                  className={cn(
+                    'inline-flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-2 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]',
+                    copiedReport && 'text-[var(--ag-ok-text)]',
+                  )}
+                >
+                  {copiedReport ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                  {copiedReport ? '已复制' : '复制'}
+                </button>
+                {isWeeklyReport(report) && (
+                  <button
+                    type="button"
+                    data-right-report-copy-agent
+                    onClick={handleCopyForAgent}
+                    className={cn(
+                      'inline-flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-2 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]',
+                      copiedAgent && 'text-[var(--ag-ok-text)]',
+                    )}
+                  >
+                    {copiedAgent ? <CheckIcon size={12} /> : <BotIcon size={12} />}
+                    {copiedAgent ? '已复制' : '复制给智能体'}
+                  </button>
+                )}
+                {onFillDingTalk && isWeeklyReport(report) && (
+                  <button
+                    type="button"
+                    data-right-report-fill-dingtalk
+                    onClick={() => onFillDingTalk(report.id)}
+                    className="inline-flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-2 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]"
+                  >
+                    <SendIcon size={12} />
+                    填到钉钉
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-right-report-detail
+                  onClick={() => onViewDetail(report.id)}
+                  className="ml-auto inline-flex h-[26px] items-center whitespace-nowrap rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-accent-text)] transition-colors hover:bg-[var(--ag-wash)]"
+                >
+                  查看详情
+                </button>
+              </div>
+              {isWeeklyReport(report) ? (
+                <div className="no-scrollbar flex-1 overflow-y-auto p-3.5">
+                  <AgentReportContent
+                    content={report.content}
+                    kind={report.kind}
+                    citations={report.citations}
+                    compact
+                  />
+                </div>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <PeriodReportView
+                    report={report}
+                    themeVariant="agent"
+                    compact
+                    onRegenerated={(next) => onViewDetail(next.id)}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <div
+              data-right-report-empty
+              className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs text-[var(--ag-ink3)]"
+            >
+              <FileTextIcon size={26} className="opacity-40" />
+              <p className="m-0 leading-relaxed">
+                本次对话还没有生成周报。发送「生成本周周报」后，完整正文会显示在这里。
+              </p>
+            </div>
+          )}
+        </div>
+      ) : activeTab === 'overview' ? (
+        <div data-right-panel-body="overview" className="no-scrollbar flex flex-1 flex-col gap-3.5 overflow-y-auto p-3">
           <section>
             <h3 className="mb-1.5 text-[11px] font-semibold text-[var(--ag-ink3)]">范围</h3>
             <div className="flex items-center justify-between py-1.5 text-[12.5px]">
               <span className="text-[var(--ag-ink2)]">时间</span>
-              <span className="text-[var(--ag-ink)]">
+              <span className="tabular-nums text-[var(--ag-ink)]">
                 {conversation
                   ? `${conversation.contextConfig.dateStart.slice(5)} 至 ${conversation.contextConfig.dateEnd.slice(5)}`
                   : '—'}
@@ -224,7 +369,7 @@ export function AgentRightPanel({
             </div>
             <div className="flex items-center justify-between border-t border-[var(--ag-hair)] py-1.5 text-[12.5px]">
               <span className="text-[var(--ag-ink2)]">模板</span>
-              <span className="text-[var(--ag-ink)]">{report?.templateName || templateName}</span>
+              <span className="truncate pl-3 text-[var(--ag-ink)]">{report?.templateName || templateName}</span>
             </div>
             <div className="flex items-center justify-between border-t border-[var(--ag-hair)] py-1.5 text-[12.5px]">
               <span className="text-[var(--ag-ink2)]">思考</span>
@@ -248,40 +393,16 @@ export function AgentRightPanel({
                 {report ? '已保存' : '未生成'}
               </span>
             </div>
-          </section>
-
-          <section>
-            <div className="mb-1.5 flex items-center gap-1.5">
-              <h3 className="m-0 text-[11px] font-semibold text-[var(--ag-ink3)]">周报正文</h3>
-              <span className="flex-1" />
-              {report && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="inline-flex h-[26px] items-center rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
-                  >
-                    复制
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onViewDetail(report.id)}
-                    className="inline-flex h-[26px] items-center rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
-                  >
-                    查看详情
-                  </button>
-                </>
-              )}
-            </div>
-            {report ? (
-              <AgentReportContent content={report.content} citations={report.citations} compact />
-            ) : (
-              <p className="text-xs text-[var(--ag-ink3)]">本次对话还没有生成周报。</p>
+            {report && (
+              <div className="flex items-center justify-between border-t border-[var(--ag-hair)] py-1.5 text-[12.5px]">
+                <span className="text-[var(--ag-ink2)]">周报条目</span>
+                <span className="tabular-nums text-[var(--ag-ink)]">{reportItemCount} 条</span>
+              </div>
             )}
           </section>
         </div>
       ) : (
-        <div data-right-panel-body="files" className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+        <div data-right-panel-body="files" className="no-scrollbar flex flex-1 flex-col gap-3 overflow-y-auto p-3">
           <section>
             <h3 className="mb-1.5 text-[11px] font-semibold text-[var(--ag-ink3)]">
               本次周报涉及的项目和文件

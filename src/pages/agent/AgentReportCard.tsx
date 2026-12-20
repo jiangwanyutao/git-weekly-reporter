@@ -1,118 +1,54 @@
-import { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import { ArrowUpRightIcon, FileTextIcon } from '@animateicons/react/lucide';
+import { useMemo } from 'react';
+import { ArrowUpRightIcon, FileTextIcon, PanelRightIcon, SendIcon } from '@animateicons/react/lucide';
+import { ReportContent } from '@/components/ReportContent';
+import { PeriodReportView } from '@/components/period-report';
 import { extractReportTrailingSections, parseReportGroups } from '@/lib/agent/citations';
-import type { InlineCitationInfo, Report } from '@/types';
-
-// 渲染单条正文：支持 **加粗** 片段和紧跟在末尾的 Inline Citation 悬停卡片
-function renderItemInline(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-[var(--ag-ink)]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <span key={idx}>{part}</span>;
-  });
-}
+import { isWeeklyReport } from '@/lib/period-summary';
+import type { InlineCitationInfo, Report, ReportKind } from '@/types';
 
 export function AgentReportContent({
   content,
+  kind = 'weekly',
   citations,
   limit = Infinity,
   compact = false,
+  copyable = true,
 }: {
   content: string;
+  kind?: ReportKind;
   citations?: Record<string, InlineCitationInfo>;
   limit?: number;
   compact?: boolean;
+  copyable?: boolean;
 }) {
-  const groups = useMemo(() => parseReportGroups(content), [content]);
-  const trailing = useMemo(() => extractReportTrailingSections(content), [content]);
-
-  if (groups.length === 0) {
-    return (
-      <div className="prose prose-sm dark:prose-invert max-w-none text-[var(--ag-ink)]">
-        <ReactMarkdown>{content}</ReactMarkdown>
-      </div>
-    );
-  }
-
-  let runningIndex = 0;
-
   return (
-    <div className={compact ? 'text-[12.5px] leading-[1.65]' : 'text-[13.5px] leading-[1.75]'}>
-      {groups.map((group) => {
-        const groupStart = runningIndex + 1;
-        const renderedItems = group.items.map((item) => {
-          runningIndex += 1;
-          const hidden = runningIndex > limit;
-          const cite = citations?.[item.key];
-          return (
-            <li key={item.key} hidden={hidden} className="mt-1 first:mt-0 text-[var(--ag-ink)]">
-              {renderItemInline(item.text)}
-              {cite && (
-                <span
-                  tabIndex={0}
-                  data-inline-citation={cite.label}
-                  className="ag-cite relative ml-1 inline-flex h-[18px] cursor-default items-center rounded-full border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 align-[1px] font-mono text-[11px] font-semibold text-[var(--ag-ink2)] focus:outline-none focus:ring-2 focus:ring-[var(--ag-sky)]"
-                >
-                  {cite.label}
-                  <span
-                    role="tooltip"
-                    className="ag-cite-card ag-pop absolute left-0 top-[22px] z-20 hidden w-[280px] whitespace-normal rounded-[14px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 py-2.5 text-left font-sans text-xs font-normal leading-relaxed text-[var(--ag-ink)] shadow-[var(--ag-shadow)]"
-                  >
-                    <b className="block font-semibold">{cite.title}</b>
-                    <small className="mt-1 block font-mono text-[11px] text-[var(--ag-ink3)]">
-                      {cite.meta}
-                    </small>
-                  </span>
-                </span>
-              )}
-            </li>
-          );
-        });
-        const allHidden = groupStart > limit;
-        return (
-          <div key={group.name} hidden={allHidden} className="mt-3 first:mt-0">
-            <h3 className="mb-1 text-[13px] font-semibold text-[var(--ag-ink)]">
-              【{group.name}】
-            </h3>
-            <ol start={groupStart} className="m-0 list-decimal pl-5">
-              {renderedItems}
-            </ol>
-          </div>
-        );
-      })}
-      {limit === Infinity && trailing && (
-        <div
-          data-report-trailing
-          className="prose prose-sm dark:prose-invert mt-4 max-w-none border-t border-[var(--ag-hair)] pt-3 text-[var(--ag-ink)] [&_h1]:text-[13px] [&_h2]:text-[13px] [&_h3]:text-[13px] [&_ol]:my-1.5 [&_p]:my-1.5 [&_ul]:my-1.5"
-        >
-          <ReactMarkdown>{trailing.replace(/(?<!\n)\n(?!\n)/g, '  \n')}</ReactMarkdown>
-        </div>
-      )}
-    </div>
+    <ReportContent
+      content={content}
+      kind={kind}
+      citations={citations}
+      limit={limit}
+      compact={compact}
+      copyable={copyable}
+      themeVariant="agent"
+    />
   );
 }
 
-const CHAT_CARD_LIMIT = 4;
+const CHAT_CARD_LIMIT = 3;
 
 export function AgentReportCard({
   report,
   rangeLabel,
-  onViewDetail,
+  onOpenRightPanel,
   onOpenClassic,
+  onFillDingTalk,
 }: {
   report: Report;
   rangeLabel: string;
-  onViewDetail: () => void;
+  onOpenRightPanel: () => void;
   onOpenClassic: () => void;
+  onFillDingTalk?: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const groups = useMemo(() => parseReportGroups(report.content), [report.content]);
   const hasTrailing = useMemo(
     () => extractReportTrailingSections(report.content).length > 0,
@@ -123,11 +59,11 @@ export function AgentReportCard({
     [groups],
   );
   const remaining = Math.max(0, totalItems - CHAT_CARD_LIMIT);
-  const canExpand = remaining > 0 || hasTrailing;
 
   return (
     <div
       data-agent-report-card={report.id}
+      data-report-card-count={totalItems}
       className="rounded-[10px] border border-[var(--ag-hair)] bg-[var(--ag-surface)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--ag-hair)] px-3 py-[9px]">
@@ -139,13 +75,25 @@ export function AgentReportCard({
           </span>
         )}
         <span className="flex-1" />
+        {onFillDingTalk && isWeeklyReport(report) && (
+          <button
+            type="button"
+            data-report-fill-dingtalk
+            onClick={onFillDingTalk}
+            className="inline-flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-2 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]"
+          >
+            <SendIcon size={12} />
+            填到钉钉
+          </button>
+        )}
         <button
           type="button"
-          data-report-detail-btn
-          onClick={onViewDetail}
-          className="inline-flex h-[26px] items-center rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+          data-report-open-right
+          onClick={onOpenRightPanel}
+          className="inline-flex h-[26px] items-center gap-1 whitespace-nowrap rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-accent-text)] transition-colors hover:bg-[var(--ag-wash)]"
         >
-          查看详情
+          <PanelRightIcon size={13} />
+          在右侧查看
         </button>
         <button
           type="button"
@@ -159,29 +107,37 @@ export function AgentReportCard({
         </button>
       </div>
 
-      <div className="px-3.5 pb-3 pt-2.5">
-        <AgentReportContent
-          content={report.content}
-          citations={report.citations}
-          limit={expanded ? Infinity : CHAT_CARD_LIMIT}
-          compact
-        />
-        {canExpand && (
-          <button
-            type="button"
-            data-report-expand-btn
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className="mt-1.5 inline-flex h-6 items-center rounded-[7px] px-2 text-xs font-semibold text-[var(--ag-accent-text)] transition-colors hover:bg-[var(--ag-wash)]"
-          >
-            {expanded
-              ? '收起'
-              : remaining > 0
-                ? `展开其余 ${remaining} 条`
-                : '展开完整内容'}
-          </button>
-        )}
-      </div>
+      {isWeeklyReport(report) ? (
+        <div className="px-3.5 pb-3 pt-2.5">
+          <AgentReportContent
+            content={report.content}
+            kind={report.kind}
+            citations={report.citations}
+            limit={CHAT_CARD_LIMIT}
+            compact
+          />
+          {(remaining > 0 || hasTrailing) && (
+            <button
+              type="button"
+              data-report-card-more
+              onClick={onOpenRightPanel}
+              className="mt-2 inline-flex h-6 items-center rounded-[7px] px-2 text-xs font-medium text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+            >
+              {remaining > 0
+                ? `还有 ${remaining} 条，在右侧「周报」查看完整内容`
+                : '在右侧「周报」查看完整内容'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="h-[460px] overflow-hidden rounded-b-[10px]">
+          <PeriodReportView
+            report={report}
+            themeVariant="agent"
+            compact
+          />
+        </div>
+      )}
     </div>
   );
 }

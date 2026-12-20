@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   HouseIcon,
@@ -12,6 +13,7 @@ import {
 import { useAppStore } from '@/store';
 import { useSettingsGuardStore } from '@/store/settings-guard';
 import { getActiveProvider } from '@/lib/glm';
+import { getReportKind } from '@/lib/period-summary';
 import { useTheme, type Theme } from '@/hooks/use-theme';
 import { useAddProjects } from '@/components/AddProjectsDialog';
 import { cn } from '@/lib/utils';
@@ -43,6 +45,10 @@ export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { settings, reports } = useAppStore();
+  const weeklyReportCount = useMemo(
+    () => reports.filter((r) => getReportKind(r) === 'weekly').length,
+    [reports],
+  );
   const { dirtySections, requestLeave, requestUpdateCheck } = useSettingsGuardStore();
   const { theme, setTheme } = useTheme();
   const provider = getActiveProvider(settings);
@@ -91,7 +97,9 @@ export function AppSidebar() {
       <nav className="flex flex-col gap-0.5 max-[1119px]:w-full max-[1119px]:items-center max-[1119px]:gap-1">
         {ROUTES.map((r) => {
           const itemTitle =
-            r.href === '/history' && reports.length > 0 ? `${r.label}（${reports.length}）` : r.label;
+            r.href === '/history' && weeklyReportCount > 0
+              ? `${r.label}（${weeklyReportCount}）`
+              : r.label;
           return (
             <button
               key={r.href}
@@ -103,9 +111,9 @@ export function AppSidebar() {
             >
               <r.icon size={17} />
               <span className="max-[1119px]:hidden">{r.label}</span>
-              {r.href === '/history' && reports.length > 0 && (
+              {r.href === '/history' && weeklyReportCount > 0 && (
                 <span className="ml-auto rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground max-[1119px]:absolute max-[1119px]:right-0.5 max-[1119px]:top-0.5 max-[1119px]:ml-0 max-[1119px]:px-1 max-[1119px]:text-[10px] max-[1119px]:leading-[14px]">
-                  {reports.length}
+                  {weeklyReportCount}
                 </span>
               )}
             </button>

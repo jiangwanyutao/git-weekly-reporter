@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   EllipsisIcon,
   FileTextIcon,
@@ -68,10 +68,25 @@ export function AgentSidebar({
     top: number;
     left: number;
   } | null>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
   const authorDisplay = settings.authorName.trim() || '未设置作者';
   const avatarText = authorDisplay.slice(0, 1);
   const isIconOnly = collapsed && !drawerOpen;
   const isOverlayDrawer = collapsed && drawerOpen;
+
+  // 当前选中的对话变化或抽屉展开时，将其滚动到对话列表可见区域内
+  useEffect(() => {
+    if (isIconOnly || activeView !== 'chat' || showingHome || !activeConversationId) return;
+    const container = chatListRef.current;
+    if (!container) return;
+    const items = container.querySelectorAll<HTMLElement>('[data-agent-conv-item]');
+    for (const el of items) {
+      if (el.dataset.agentConvItem === activeConversationId) {
+        el.scrollIntoView({ block: 'nearest' });
+        break;
+      }
+    }
+  }, [activeConversationId, activeView, showingHome, isIconOnly, groups]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -99,136 +114,84 @@ export function AgentSidebar({
       <aside
         data-agent-sidebar
         data-collapsed={isIconOnly ? 'true' : 'false'}
+        data-drawer={isOverlayDrawer ? 'true' : 'false'}
         className={cn(
           'flex min-h-0 shrink-0 flex-col gap-2 transition-[width] duration-150',
           isIconOnly
-            ? 'w-[56px] items-center gap-1.5 px-2 py-1.5'
+            ? 'w-[56px] items-center gap-1.5 px-2 py-2'
             : isOverlayDrawer
-              ? 'absolute bottom-1.5 left-0 top-0 z-40 w-[256px] border-r border-[var(--ag-hair-strong)] bg-[var(--ag-sunken)] px-2 pb-2 pl-2.5 pt-0.5 shadow-[var(--ag-shadow)]'
-              : 'w-[256px] px-2 pb-2 pl-2.5 pt-0.5',
+              ? 'absolute bottom-1.5 left-0 top-0 z-40 w-[256px] border-r border-[var(--ag-hair-strong)] bg-[var(--ag-sunken)] px-2 pb-2 pl-2.5 pt-2 shadow-[var(--ag-shadow)]'
+              : 'w-[256px] px-2 pb-2 pl-2.5 pt-2',
         )}
       >
-        <div
-          className={cn(
-            'flex h-[34px] items-center gap-2.5 text-[15px] font-semibold text-[var(--ag-ink)]',
-            isIconOnly ? 'justify-center px-0' : 'px-1.5',
-          )}
-          title="AI 周报"
-        >
-          <span className="ag-drop h-[22px] w-[22px] shadow-[0_2px_5px_rgba(21,23,28,.18)]" />
-          {!isIconOnly && <span>AI 周报</span>}
-          {isOverlayDrawer && (
+        {isIconOnly ? (
+          <>
             <button
               type="button"
               data-agent-side-toggle
-              aria-label="收起对话侧栏"
-              aria-expanded={true}
-              title="收起对话列表"
-              onClick={onCloseDrawer}
-              className="ml-auto grid h-7 w-7 place-items-center rounded-[7px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+              aria-label="展开对话侧栏"
+              aria-expanded={false}
+              title="展开对话列表"
+              onClick={onToggleDrawer}
+              className="grid h-[34px] w-[38px] shrink-0 place-items-center rounded-[8px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
             >
-              <PanelLeftIcon size={15} />
+              <PanelLeftIcon size={16} />
             </button>
-          )}
-        </div>
-
-        {isIconOnly && (
-          <button
-            type="button"
-            data-agent-side-toggle
-            aria-label="展开对话侧栏"
-            aria-expanded={false}
-            title="展开对话列表"
-            onClick={onToggleDrawer}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[8px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
-          >
-            <PanelLeftIcon size={16} />
-          </button>
-        )}
-
-        <button
-          type="button"
-          data-agent-new-chat
-          title="新对话 (Ctrl+N)"
-          aria-label="新对话"
-          onClick={onNewChat}
-          className={cn(
-            'flex shrink-0 items-center rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] text-[13px] font-semibold text-[var(--ag-ink)] transition-colors hover:border-[var(--ag-hair-strong)]',
-            isIconOnly ? 'h-[34px] w-[38px] justify-center px-0' : 'h-[34px] gap-2 px-2.5',
-          )}
-        >
-          <PlusIcon size={15} />
-          {!isIconOnly && (
-            <>
+            <button
+              type="button"
+              data-agent-new-chat
+              title="新对话 (Ctrl+N)"
+              aria-label="新对话"
+              onClick={onNewChat}
+              className="flex h-[34px] w-[38px] shrink-0 items-center justify-center rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] text-[13px] font-semibold text-[var(--ag-ink)] transition-colors hover:border-[var(--ag-hair-strong)]"
+            >
+              <PlusIcon size={15} />
+            </button>
+          </>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-agent-new-chat
+              title="新对话 (Ctrl+N)"
+              aria-label="新对话"
+              onClick={onNewChat}
+              className="flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] px-2.5 text-[13px] font-semibold text-[var(--ag-ink)] transition-colors hover:border-[var(--ag-hair-strong)]"
+            >
+              <PlusIcon size={15} />
               <span>新对话</span>
               <span className="ml-auto rounded-[6px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--ag-ink2)]">
                 Ctrl N
               </span>
-            </>
-          )}
-        </button>
-
-        <nav className={cn('flex flex-col gap-0.5', isIconOnly && 'w-full items-center gap-1')}>
-          <button
-            type="button"
-            data-agent-nav="history"
-            title={`历史周报（${reportCount}）`}
-            aria-label={`历史周报（${reportCount}）`}
-            aria-current={activeView === 'history' ? 'page' : undefined}
-            onClick={() => onOpenView('history')}
-            className={cn(
-              'relative flex items-center rounded-[8px] text-left text-[13px] transition-colors',
-              isIconOnly ? 'h-9 w-[38px] justify-center px-0' : 'h-8 w-full gap-2.5 px-2.5',
-              activeView === 'history'
-                ? 'bg-[var(--ag-wash)] font-semibold text-[var(--ag-ink)]'
-                : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]',
+            </button>
+            {isOverlayDrawer && (
+              <button
+                type="button"
+                data-agent-side-toggle
+                aria-label="收起对话侧栏"
+                aria-expanded={true}
+                title="收起对话列表"
+                onClick={onCloseDrawer}
+                className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] text-[var(--ag-ink2)] transition-colors hover:border-[var(--ag-hair-strong)] hover:text-[var(--ag-ink)]"
+              >
+                <PanelLeftIcon size={15} />
+              </button>
             )}
-          >
-            <FileTextIcon size={15} />
-            {!isIconOnly && <span>历史周报</span>}
-            <span
-              data-agent-history-count
-              className={cn(
-                isIconOnly
-                  ? 'absolute right-0.5 top-0.5 rounded-full bg-[var(--ag-canopy-soft)] px-1 text-[9.5px] leading-[14px] font-semibold text-[var(--ag-accent-text)]'
-                  : 'ml-auto text-[11px] text-[var(--ag-ink3)]',
-              )}
-            >
-              {reportCount}
-            </span>
-          </button>
+          </div>
+        )}
 
-          <button
-            type="button"
-            data-agent-nav="settings"
-            title="设置"
-            aria-label="设置"
-            aria-current={activeView === 'settings' ? 'page' : undefined}
-            onClick={() => onOpenView('settings')}
-            className={cn(
-              'flex items-center rounded-[8px] text-left text-[13px] transition-colors',
-              isIconOnly ? 'h-9 w-[38px] justify-center px-0' : 'h-8 w-full gap-2.5 px-2.5',
-              activeView === 'settings'
-                ? 'bg-[var(--ag-wash)] font-semibold text-[var(--ag-ink)]'
-                : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]',
-            )}
-          >
-            <SettingsIcon size={15} />
-            {!isIconOnly && <span>设置</span>}
-          </button>
-        </nav>
-
-        {/* 对话列表：今天 / 本周 / 更早（收起图标栏态下隐藏，通过顶部按钮浮层展开） */}
+        {/* 对话列表：今天 / 昨天 / 7 天内 / 30 天内 / 更早（占满中间剩余空间并独立滚动） */}
         {!isIconOnly && (
           <div
+            ref={chatListRef}
             data-agent-chat-list
             onScroll={() => {
               if (openMenu) setOpenMenu(null);
             }}
-            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
           >
             {groups.map((group) => (
-              <div key={group.label}>
+              <div key={group.label} data-agent-conv-group={group.label}>
                 <div className="px-2.5 pb-1 pt-2.5 text-[11px] font-semibold text-[var(--ag-ink3)]">
                   {group.label}
                 </div>
@@ -321,29 +284,88 @@ export function AgentSidebar({
           </div>
         )}
 
-        {/* 底部用户与版本号 */}
-        <button
-          type="button"
-          title={`${authorDisplay} · v${__APP_VERSION__}`}
-          aria-label={`${authorDisplay} · v${__APP_VERSION__}`}
-          onClick={() => onOpenView('settings')}
+        {/* 固定底部区：历史周报、设置、用户与版本号 */}
+        <div
+          data-agent-sidebar-bottom
           className={cn(
-            'flex items-center rounded-[10px] text-left transition-colors hover:bg-[var(--ag-wash)]',
-            isIconOnly ? 'mt-auto h-[38px] w-[38px] justify-center p-0' : 'gap-2.5 p-2',
+            'flex shrink-0 flex-col border-t border-[var(--ag-hair)] pt-2',
+            isIconOnly ? 'mt-auto w-full items-center gap-1' : 'gap-1.5',
           )}
         >
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--ag-canopy-soft)] text-xs font-bold text-[var(--ag-accent-text)]">
-            {avatarText}
-          </span>
-          {!isIconOnly && (
-            <span className="min-w-0 flex-1">
-              <b className="block truncate text-[12.5px] font-semibold text-[var(--ag-ink)]">
-                {authorDisplay}
-              </b>
-              <small className="block text-[11px] text-[var(--ag-ink3)]">v{__APP_VERSION__}</small>
+          <nav className={cn('flex flex-col gap-0.5', isIconOnly && 'w-full items-center gap-1')}>
+            <button
+              type="button"
+              data-agent-nav="history"
+              title={`历史周报（${reportCount}）`}
+              aria-label={`历史周报（${reportCount}）`}
+              aria-current={activeView === 'history' ? 'page' : undefined}
+              onClick={() => onOpenView('history')}
+              className={cn(
+                'relative flex items-center rounded-[8px] text-left text-[13px] transition-colors',
+                isIconOnly ? 'h-9 w-[38px] justify-center px-0' : 'h-8 w-full gap-2.5 px-2.5',
+                activeView === 'history'
+                  ? 'bg-[var(--ag-wash)] font-semibold text-[var(--ag-ink)]'
+                  : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]',
+              )}
+            >
+              <FileTextIcon size={15} />
+              {!isIconOnly && <span>历史周报</span>}
+              <span
+                data-agent-history-count
+                className={cn(
+                  isIconOnly
+                    ? 'absolute right-0.5 top-0.5 rounded-full bg-[var(--ag-canopy-soft)] px-1 text-[9.5px] leading-[14px] font-semibold text-[var(--ag-accent-text)]'
+                    : 'ml-auto text-[11px] text-[var(--ag-ink3)]',
+                )}
+              >
+                {reportCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-agent-nav="settings"
+              title="设置"
+              aria-label="设置"
+              aria-current={activeView === 'settings' ? 'page' : undefined}
+              onClick={() => onOpenView('settings')}
+              className={cn(
+                'flex items-center rounded-[8px] text-left text-[13px] transition-colors',
+                isIconOnly ? 'h-9 w-[38px] justify-center px-0' : 'h-8 w-full gap-2.5 px-2.5',
+                activeView === 'settings'
+                  ? 'bg-[var(--ag-wash)] font-semibold text-[var(--ag-ink)]'
+                  : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]',
+              )}
+            >
+              <SettingsIcon size={15} />
+              {!isIconOnly && <span>设置</span>}
+            </button>
+          </nav>
+
+          {/* 底部用户与版本号 */}
+          <button
+            type="button"
+            title={`${authorDisplay} · v${__APP_VERSION__}`}
+            aria-label={`${authorDisplay} · v${__APP_VERSION__}`}
+            onClick={() => onOpenView('settings')}
+            className={cn(
+              'flex items-center rounded-[10px] text-left transition-colors hover:bg-[var(--ag-wash)]',
+              isIconOnly ? 'h-[38px] w-[38px] justify-center p-0' : 'gap-2.5 p-2',
+            )}
+          >
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--ag-canopy-soft)] text-xs font-bold text-[var(--ag-accent-text)]">
+              {avatarText}
             </span>
-          )}
-        </button>
+            {!isIconOnly && (
+              <span className="min-w-0 flex-1">
+                <b className="block truncate text-[12.5px] font-semibold text-[var(--ag-ink)]">
+                  {authorDisplay}
+                </b>
+                <small className="block text-[11px] text-[var(--ag-ink3)]">v{__APP_VERSION__}</small>
+              </span>
+            )}
+          </button>
+        </div>
       </aside>
     </>
   );

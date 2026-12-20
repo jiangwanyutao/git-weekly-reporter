@@ -148,12 +148,14 @@ function resolveTemplateByIdOrActive(
 function serializeReportItem(report: Report, includeContent: boolean): Record<string, unknown> {
   const item: Record<string, unknown> = {
     id: report.id,
+    kind: report.kind ?? 'weekly',
     dateRange: report.dateRange,
     createdAt: report.createdAt,
     status: report.status,
     projects: report.projects ?? [],
     totalCommits: report.totalCommits ?? 0,
     ...(report.templateId ? { templateId: report.templateId } : {}),
+    ...(report.sourceReportIds?.length ? { sourceReportIds: report.sourceReportIds } : {}),
     source: report.source ?? null,
   };
   if (includeContent) {

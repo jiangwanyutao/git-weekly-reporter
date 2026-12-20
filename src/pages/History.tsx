@@ -1,6 +1,6 @@
 
 import { useAppStore } from '@/store';
-import { Report } from '@/types';
+import { Report, type ReportKind } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -19,6 +19,8 @@ import {
   LoaderCircleIcon,
   FileTextIcon,
   ServerIcon,
+  CalendarDaysIcon,
+  CalendarRangeIcon,
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
 import { save } from '@tauri-apps/plugin-dialog';
@@ -26,6 +28,12 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
 import dayjs from 'dayjs';
 import { buildAgentHandoffPrompt } from '@/lib/agent-handoff';
 import { syncReportToNotion } from '@/lib/notion';
+import {
+  formatReportDisplayTitle,
+  getReportKind,
+  isWeeklyReport,
+  reportKindLabel,
+} from '@/lib/period-summary';
 import { useMcpRuntimeStore } from '@/store/mcp-runtime';
 
 // dayjs 的插件与 locale 统一在 src/main.tsx 里初始化。
@@ -34,10 +42,12 @@ import { useMcpRuntimeStore } from '@/store/mcp-runtime';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
+import { ReportContent } from '@/components/ReportContent';
 import { Input } from "@/components/ui/input"
 import { DatePickerWithRange } from '@/components/ui/date-range-picker';
 import { WeeklyActivityHeatmap } from '@/components/ui/weekly-activity-heatmap';
+import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
+import { PeriodReportView } from '@/components/period-report';
 import { DateRange } from "react-day-picker";
 import { cn } from "@/lib/utils"
 
@@ -51,6 +61,18 @@ function excerpt(content: string) {
   return content.replace(/^(#.*|\**周报周期.*)$/gm, '').replace(/[*`>_]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+const KIND_HEADER_TITLE: Record<ReportKind, string> = {
+  weekly: '历史周报',
+  monthly: '月度总结',
+  yearly: '年度总结',
+};
+
+const KIND_EMPTY_TEXT: Record<ReportKind, string> = {
+  weekly: '还没有生成过周报',
+  monthly: '还没有月度总结',
+  yearly: '还没有年度总结',
+};
+
 export default function HistoryPage() {
   const { reports, deleteReport, settings } = useAppStore();
   const mcpStatus = useMcpRuntimeStore((s) => s.status);
@@ -62,15 +84,34 @@ export default function HistoryPage() {
   const [pendingDelete, setPendingDelete] = useState<Report | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [scope, setScope] = useState<Scope>('all');
+  const [kindFilter, setKindFilter] = useState<ReportKind>(() => {
+    const paramId = searchParams.get('report');
+    if (paramId) {
+      const target = reports.find((r) => r.id === paramId);
+      if (target) return getReportKind(target);
+    }
+    return 'weekly';
+  });
   const [dateRange, setDateRange] = useState<DateRange | undefined>();
+  const [summaryDialog, setSummaryDialog] = useState<{ open: boolean; mode: 'monthly' | 'yearly' }>({
+    open: false,
+    mode: 'monthly',
+  });
   const [syncingReportId, setSyncingReportId] = useState<string | null>(null);
   const exportTitle = isTauri ? "导出当前列表到本地文件" : "导出当前列表（浏览器下载）";
 
-  // 响应从通知条「查看」跳转过来时指定的周报 ID
+  // 响应从通知条或对话跳转过来时指定的报告 ID，自动切到对应报告类型
   const reportParam = searchParams.get('report');
   useEffect(() => {
     if (!reportParam) return;
+    const target = reports.find((r) => r.id === reportParam);
+    if (target) {
+      setKindFilter(getReportKind(target));
+    }
     setSelectedId(reportParam);
+    setSearchQuery('');
+    setScope('all');
+    setDateRange(undefined);
     setSearchParams({}, { replace: true });
   }, [reportParam, setSearchParams]);
 
@@ -179,13 +220,23 @@ export default function HistoryPage() {
     }
   };
 
+  // 当前类型的总数（不受搜索、本月和日期筛选影响）
+  const kindTotal = useMemo(
+    () => reports.filter((r) => getReportKind(r) === kindFilter).length,
+    [reports, kindFilter],
+  );
+
   // 过滤逻辑
   const filteredReports = useMemo(() => {
     return reports.filter(report => {
+      // 0. 类型筛选（周报 / 月度总结 / 年度总结）
+      const matchesKind = getReportKind(report) === kindFilter;
+
       // 1. 搜索过滤
       const matchesSearch = searchQuery
         ? report.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        dayjs(report.createdAt).format('YYYY-MM-DD').includes(searchQuery)
+        dayjs(report.createdAt).format('YYYY-MM-DD').includes(searchQuery) ||
+        formatReportDisplayTitle(report).toLowerCase().includes(searchQuery.toLowerCase())
         : true;
 
       // 2. 本月：按生成时间落在当前自然月
@@ -201,35 +252,58 @@ export default function HistoryPage() {
         matchesDate = !reportDate.isBefore(fromDate) && !reportDate.isAfter(toDate);
       }
 
-      return matchesSearch && matchesScope && matchesDate;
+      return matchesKind && matchesSearch && matchesScope && matchesDate;
     }).sort((a, b) => b.createdAt - a.createdAt); // 默认按时间倒序
-  }, [reports, searchQuery, scope, dateRange]);
+  }, [reports, searchQuery, scope, kindFilter, dateRange]);
 
   const selectedReport = useMemo(() =>
-    reports.find(r => r.id === selectedId) || filteredReports[0] || null,
-    [reports, selectedId, filteredReports]);
+    filteredReports.find(r => r.id === selectedId) || filteredReports[0] || null,
+    [selectedId, filteredReports]);
 
-  const rangeLabel = (r: Report) => `${dayjs(r.dateRange.start).format('YYYY-MM-DD')} 至 ${dayjs(r.dateRange.end).format('MM-DD')}`;
+  const rangeLabel = (r: Report) => formatReportDisplayTitle(r);
+  const detailHeading = (r: Report) =>
+    isWeeklyReport(r) ? `${formatReportDisplayTitle(r)} 周报` : formatReportDisplayTitle(r);
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden px-6 py-5 max-[1119px]:gap-3 max-[1119px]:px-4 max-[1119px]:py-3.5">
       {/* 页头 */}
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title">历史周报</h1>
-          <p className="page-subtitle">共 {reports.length} 份 · 本地保存，可导出 JSON</p>
+          <h1 className="page-title">{KIND_HEADER_TITLE[kindFilter]}</h1>
+          <p className="page-subtitle">共 {kindTotal} 份 · 本地保存，可导出 JSON</p>
         </div>
-        <Button variant="outline" onClick={handleExportAll} title={exportTitle}>
-          <DownloadIcon size={16} />
-          导出全部
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            data-open-monthly-summary
+            onClick={() => setSummaryDialog({ open: true, mode: 'monthly' })}
+          >
+            <CalendarDaysIcon size={16} />
+            生成月度总结
+          </Button>
+          <Button
+            variant="outline"
+            data-open-yearly-summary
+            onClick={() => setSummaryDialog({ open: true, mode: 'yearly' })}
+          >
+            <CalendarRangeIcon size={16} />
+            生成年度总结
+          </Button>
+          <Button variant="outline" onClick={handleExportAll} title={exportTitle}>
+            <DownloadIcon size={16} />
+            导出全部
+          </Button>
+        </div>
       </div>
 
-      {/* 按周查看的总览（共用 WeeklyActivityHeatmap，经典主题） */}
+      {/* 按周查看的总览（共用 WeeklyActivityHeatmap，经典主题，仅统计周报） */}
       <WeeklyActivityHeatmap
         reports={reports}
         selectedReportId={selectedReport?.id ?? null}
-        onSelectReport={(report) => setSelectedId(report.id)}
+        onSelectReport={(report) => {
+          setKindFilter('weekly');
+          setSelectedId(report.id);
+        }}
         themeVariant="classic"
       />
 
@@ -272,20 +346,52 @@ export default function HistoryPage() {
                 className="ml-auto min-w-0 flex-1 [&_button]:h-8 [&_button]:w-full [&_button]:max-w-full [&_button]:overflow-hidden [&_button]:px-2.5 [&_button]:text-xs"
               />
             </div>
+            {/* 报告类型筛选：周报 / 月度总结 / 年度总结 */}
+            <div
+              role="tablist"
+              aria-label="报告类型"
+              className="grid grid-cols-3 rounded-md border border-border bg-muted p-[2px]"
+            >
+              {(
+                [
+                  ['weekly', '周报'],
+                  ['monthly', '月度总结'],
+                  ['yearly', '年度总结'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  data-hist-kind={key}
+                  aria-selected={kindFilter === key}
+                  onClick={() => setKindFilter(key)}
+                  className={cn(
+                    'h-6 rounded-[4px] text-xs font-medium text-muted-foreground transition-colors',
+                    kindFilter === key && 'bg-card text-foreground shadow-sm',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <ScrollArea className="min-h-0 flex-1">
             {filteredReports.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground">
                 <FileTextIcon size={28} className="opacity-40" />
-                <p className="text-sm">{reports.length === 0 ? '还没有生成过周报' : '没有找到相关周报'}</p>
+                <p className="text-sm">{kindTotal === 0 ? KIND_EMPTY_TEXT[kindFilter] : '没有找到相关报告'}</p>
               </div>
             ) : (
               filteredReports.map((report) => {
                 const isSelected = selectedReport?.id === report.id;
+                const kind = getReportKind(report);
                 return (
                   <div
                     key={report.id}
+                    data-hist-item={report.id}
+                    data-report-kind={kind}
                     role="button"
                     tabIndex={0}
                     className={cn(
@@ -307,6 +413,19 @@ export default function HistoryPage() {
                     </div>
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{excerpt(report.content)}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span
+                        data-report-kind-badge={kind}
+                        className={cn(
+                          'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
+                          kind === 'monthly'
+                            ? 'bg-chart-2/15 text-chart-2'
+                            : kind === 'yearly'
+                              ? 'bg-warning/15 text-warning'
+                              : 'bg-muted text-muted-foreground',
+                        )}
+                      >
+                        {reportKindLabel(kind)}
+                      </span>
                       {report.source?.kind === 'mcp' && (
                         <span
                           data-report-mcp-badge
@@ -343,11 +462,16 @@ export default function HistoryPage() {
             <>
               <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-[18px] py-4">
                 <div className="min-w-[160px] flex-1">
-                  <h2 className="text-[15px] font-semibold tabular-nums">{rangeLabel(selectedReport)} 周报</h2>
+                  <h2 className="text-[15px] font-semibold tabular-nums">{detailHeading(selectedReport)}</h2>
                   <div className="mt-1.5 flex flex-wrap gap-3.5 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1">
                       <ClockIcon size={13} /> 生成于 {dayjs(selectedReport.createdAt).format('MM-DD HH:mm')}
                     </span>
+                    {selectedReport.sourceReportIds && selectedReport.sourceReportIds.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <FileTextIcon size={13} /> 汇总 {selectedReport.sourceReportIds.length} 周周报
+                      </span>
+                    )}
                     {selectedReport.source?.kind === 'mcp' && (
                       <span data-report-mcp-source className="inline-flex items-center gap-1">
                         <ServerIcon size={13} /> 来源 {selectedReport.source.client}（MCP）
@@ -386,18 +510,20 @@ export default function HistoryPage() {
                     {copiedId === selectedReport.id ? <CheckIcon size={14} className="text-success" /> : <CopyIcon size={14} />}
                     <span className="hist-btn-label">复制</span>
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    data-hist-act="copy-agent"
-                    className="hist-act-btn-classic whitespace-nowrap"
-                    title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
-                    aria-label="复制给智能体"
-                    onClick={() => void handleCopyForAgent(selectedReport)}
-                  >
-                    {copiedAgentId === selectedReport.id ? <CheckIcon size={14} className="text-success" /> : <BotIcon size={14} />}
-                    <span className="hist-btn-label">复制给智能体</span>
-                  </Button>
+                  {isWeeklyReport(selectedReport) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-hist-act="copy-agent"
+                      className="hist-act-btn-classic whitespace-nowrap"
+                      title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
+                      aria-label="复制给智能体"
+                      onClick={() => void handleCopyForAgent(selectedReport)}
+                    >
+                      {copiedAgentId === selectedReport.id ? <CheckIcon size={14} className="text-success" /> : <BotIcon size={14} />}
+                      <span className="hist-btn-label">复制给智能体</span>
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -423,13 +549,30 @@ export default function HistoryPage() {
                   </Button>
                 </div>
               </div>
-              <ScrollArea className="min-h-0 flex-1">
-                <div className="px-7 py-5">
-                  <div className="report-md">
-                    <ReactMarkdown>{selectedReport.content}</ReactMarkdown>
+              {isWeeklyReport(selectedReport) ? (
+                <ScrollArea className="min-h-0 flex-1">
+                  <div className="px-7 py-5">
+                    <ReportContent
+                      content={selectedReport.content}
+                      kind={selectedReport.kind}
+                      themeVariant="classic"
+                    />
                   </div>
+                </ScrollArea>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <PeriodReportView
+                    report={selectedReport}
+                    themeVariant="classic"
+                    onRegenerated={(next) => {
+                      setKindFilter(getReportKind(next));
+                      setScope('all');
+                      setSearchQuery('');
+                      setSelectedId(next.id);
+                    }}
+                  />
                 </div>
-              </ScrollArea>
+              )}
             </>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2.5 text-center text-muted-foreground">
@@ -439,6 +582,18 @@ export default function HistoryPage() {
           )}
         </div>
       </div>
+      <PeriodSummaryDialog
+        open={summaryDialog.open}
+        mode={summaryDialog.mode}
+        onOpenChange={(open) => setSummaryDialog((prev) => ({ ...prev, open }))}
+        onCreated={(report) => {
+          setKindFilter(getReportKind(report));
+          setScope('all');
+          setSearchQuery('');
+          setSelectedId(report.id);
+        }}
+        themeVariant="classic"
+      />
       <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>

@@ -135,12 +135,14 @@ export function buildYearWeeklyOverview(
   year: number,
   now: Date = new Date(),
 ): YearWeeklyOverview {
+  // 周活跃热力图只统计周报（缺省 kind 按 weekly 处理），排除月度/年度总结
+  const weeklyReports = reports.filter((r) => (r.kind ?? 'weekly') === 'weekly');
   const byWeekKey = new Map<string, Report[]>();
   const yearSet = new Set<number>([now.getFullYear(), year]);
   let latestCreatedAt = -1;
   let latestReportDate: string | null = null;
 
-  for (const report of reports) {
+  for (const report of weeklyReports) {
     const anchor = getReportAnchorDate(report);
     const monday = getMondayOfDate(anchor);
     const weekKey = formatLocalIsoDate(monday);
@@ -207,7 +209,7 @@ export function buildYearWeeklyOverview(
     coveredWeeks,
     coveragePct,
     yearReportCount,
-    totalReportsAll: reports.length,
+    totalReportsAll: weeklyReports.length,
     latestReportDate,
     availableYears,
   };

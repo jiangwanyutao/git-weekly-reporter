@@ -1,52 +1,60 @@
+import dayjs from 'dayjs';
 import type { AgentConversation, ContextTokenEstimate, Report } from '../../types/index.ts';
 
-export type ConversationGroupKey = '今天' | '本周' | '更早';
+export type ConversationGroupKey = '今天' | '昨天' | '7 天内' | '30 天内' | '更早';
 
 export interface ConversationGroup {
   label: ConversationGroupKey;
   items: AgentConversation[];
 }
 
-// 计算某时间戳所在本地日期 00:00:00
-function startOfLocalDay(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const CONVERSATION_GROUP_ORDER: ConversationGroupKey[] = [
+  '今天',
+  '昨天',
+  '7 天内',
+  '30 天内',
+  '更早',
+];
+
+// 按自然日差值划分对话所属时间分组（不依赖 dayjs.startOf('week')，避免 locale 周起点偏移）
+export function resolveConversationGroupKey(
+  timestamp: number,
+  now: Date | number = new Date(),
+): ConversationGroupKey {
+  const todayStart = dayjs(now).startOf('day');
+  const targetDay = dayjs(timestamp).startOf('day');
+  const diffDays = todayStart.diff(targetDay, 'day');
+  if (diffDays <= 0) return '今天';
+  if (diffDays === 1) return '昨天';
+  if (diffDays <= 7) return '7 天内';
+  if (diffDays <= 30) return '30 天内';
+  return '更早';
 }
 
-// 计算所在自然周周一 00:00:00（周一为每周第一天）
-function startOfLocalWeekMonday(d: Date): number {
-  const offset = (d.getDay() + 6) % 7;
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset).getTime();
-}
-
-// 按「今天 / 本周 / 更早」分组对话，组内按更新时间倒序排列
+// 按「今天 / 昨天 / 7 天内 / 30 天内 / 更早」分组对话，组内按最近活跃时间倒序排列
 export function groupConversations(
   conversations: AgentConversation[],
   now: Date = new Date(),
 ): ConversationGroup[] {
-  const todayStart = startOfLocalDay(now);
-  const weekStart = startOfLocalWeekMonday(now);
-
   const buckets: Record<ConversationGroupKey, AgentConversation[]> = {
     今天: [],
-    本周: [],
+    昨天: [],
+    '7 天内': [],
+    '30 天内': [],
     更早: [],
   };
 
-  const sorted = [...conversations].sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+  const sorted = [...conversations].sort(
+    (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt),
+  );
 
   for (const conv of sorted) {
-    const ts = conv.createdAt;
-    if (ts >= todayStart) {
-      buckets['今天'].push(conv);
-    } else if (ts >= weekStart) {
-      buckets['本周'].push(conv);
-    } else {
-      buckets['更早'].push(conv);
-    }
+    const ts = conv.updatedAt || conv.createdAt;
+    const key = resolveConversationGroupKey(ts, now);
+    buckets[key].push(conv);
   }
 
-  const order: ConversationGroupKey[] = ['今天', '本周', '更早'];
-  return order
+  return CONVERSATION_GROUP_ORDER
     .filter((key) => buckets[key].length > 0)
     .map((key) => ({ label: key, items: buckets[key] }));
 }
