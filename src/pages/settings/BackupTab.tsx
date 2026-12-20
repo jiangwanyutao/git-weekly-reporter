@@ -32,6 +32,7 @@ import {
   openBackupDir,
   restoreFromBackup,
 } from '@/lib/backup-service';
+import { Select } from '@/components/ui/mellow';
 import { cn } from '@/lib/utils';
 import type { BackupIntervalHours, BackupSettings } from '@/types';
 import {
@@ -273,19 +274,18 @@ export function BackupTab({
             <label htmlFor="backup-interval-select" className="text-[13px] font-medium text-[var(--sp-ink)]">
               自动备份间隔
             </label>
-            <select
+            <Select
               id="backup-interval-select"
-              data-backup-interval-select
+              size="lg"
+              aria-label="自动备份间隔"
+              triggerDataAttrs={{ 'data-backup-interval-select': '' }}
               value={String(draftBackup.intervalHours)}
-              onChange={(e) => onIntervalChange(Number(e.target.value) as BackupIntervalHours)}
-              className={SETTINGS_INPUT}
-            >
-              {BACKUP_INTERVAL_OPTIONS.map(([value, label]) => (
-                <option key={value} value={String(value)}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              onValueChange={(value) => onIntervalChange(Number(value) as BackupIntervalHours)}
+              options={BACKUP_INTERVAL_OPTIONS.map(([value, label]) => ({
+                value: String(value),
+                label,
+              }))}
+            />
             <span className="text-xs text-[var(--sp-ink-3)]">
               {draftBackup.intervalHours === 0
                 ? '已关闭自动备份，仍可随时手动备份'

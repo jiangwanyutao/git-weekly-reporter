@@ -1,0 +1,441 @@
+/* Mellow UI 控件主题令牌与动效（适配 Tailwind 3.4，映射至项目 --sp-* 与 --ag-* 双主题变量） */
+
+:root {
+  --inputs-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Select 令牌（经典模式 & 设置页） */
+  --sel-surface: var(--sp-surface);
+  --sel-readonly: var(--sp-sunken);
+  --sel-menu: var(--sp-surface);
+  --sel-ink: var(--sp-ink);
+  --sel-title: var(--sp-ink);
+  --sel-subtle: var(--sp-ink-3);
+  --sel-faint: var(--sp-ink-3);
+  --sel-icon: var(--sp-ink-3);
+  --sel-glow: var(--sp-primary-soft);
+  --sel-line: var(--sp-line);
+  --sel-focus: var(--sp-primary);
+  --sel-danger: var(--sp-bad);
+  --sel-danger-edge: var(--sp-bad);
+  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.05);
+  --sel-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(40 30 120 / 0.08);
+  --sel-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
+  --sel-shadow-menu: 0 0 0 1px var(--sp-line-2), 0 10px 28px rgb(30 20 100 / 0.14);
+
+  /* TimePicker 令牌 */
+  --tpkc-surface: var(--sp-surface);
+  --tpkc-readonly: var(--sp-sunken);
+  --tpkc-menu: var(--sp-surface);
+  --tpkc-ink: var(--sp-ink);
+  --tpkc-title: var(--sp-ink);
+  --tpkc-subtle: var(--sp-ink-3);
+  --tpkc-faint: var(--sp-ink-3);
+  --tpkc-icon: var(--sp-ink-3);
+  --tpkc-glow: var(--sp-primary-soft);
+  --tpkc-focus: var(--sp-primary);
+  --tpkc-danger: var(--sp-bad);
+  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.05);
+  --tpkc-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(40 30 120 / 0.08);
+  --tpkc-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
+  --tpkc-shadow-menu: 0 0 0 1px var(--sp-line-2), 0 10px 28px rgb(30 20 100 / 0.14);
+
+  /* Checkbox 令牌 */
+  --chk-surface: var(--sp-surface);
+  --chk-border: var(--sp-line-2);
+  --chk-border-hover: var(--sp-primary);
+  --chk-checked: var(--sp-primary);
+  --chk-checked-ink: var(--sp-on-primary);
+  --chk-danger: var(--sp-bad);
+  --chk-danger-ink: #ffffff;
+  --chk-ink: var(--sp-ink);
+  --chk-subtle: var(--sp-ink-3);
+  --chk-focus: var(--sp-primary);
+
+  /* RadioGroup 令牌 */
+  --rg-surface: var(--sp-surface);
+  --rg-hover: var(--sp-surface-2);
+  --rg-card-on: var(--sp-primary-soft);
+  --rg-border: var(--sp-line-2);
+  --rg-border-on: var(--sp-primary);
+  --rg-accent: var(--sp-primary);
+  --rg-ink: var(--sp-ink);
+  --rg-ink-2: var(--sp-ink-2);
+  --rg-ink-3: var(--sp-ink-3);
+  --rg-focus: var(--sp-primary);
+  --rg-danger: var(--sp-bad);
+
+  /* SegmentedControl 令牌 */
+  --seg-track: var(--sp-sunken);
+  --seg-card: var(--sp-surface);
+  --seg-card-shadow: 0 0 0 0.5px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.12);
+  --seg-fill: var(--sp-primary-soft);
+  --seg-wash: rgb(91 78 245 / 0.07);
+  --seg-line: var(--sp-line-2);
+  --seg-ink: var(--sp-primary-ink);
+  --seg-text: var(--sp-ink-2);
+  --seg-hover-text: var(--sp-ink);
+  --seg-icon: var(--sp-ink-3);
+  --seg-focus: var(--sp-primary);
+  --seg-accent: var(--sp-primary-ink);
+  --seg-accent-soft: var(--sp-primary-soft);
+}
+
+.dark {
+  --sel-menu: #212530;
+  --sel-glow: rgb(116 104 255 / 0.18);
+  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.32);
+  --sel-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(0 0 0 / 0.4);
+  --sel-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
+  --sel-shadow-menu: 0 0 0 1px #3d4356, 0 14px 36px rgb(0 0 0 / 0.62);
+
+  --tpkc-menu: #212530;
+  --tpkc-glow: rgb(116 104 255 / 0.18);
+  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.32);
+  --tpkc-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(0 0 0 / 0.4);
+  --tpkc-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
+  --tpkc-shadow-menu: 0 0 0 1px #3d4356, 0 14px 36px rgb(0 0 0 / 0.62);
+
+  --chk-surface: #1d212b;
+  --chk-border: #464d61;
+  --chk-checked: var(--sp-primary);
+  --chk-checked-ink: #ffffff;
+  --chk-danger: var(--sp-bad);
+  --chk-danger-ink: #1a0b10;
+
+  --rg-surface: #1d212b;
+  --rg-hover: #252a36;
+  --rg-card-on: #2a2566;
+  --rg-border: #383e50;
+
+  --seg-track: #1b1e27;
+  --seg-card: #2c3140;
+  --seg-card-shadow: 0 0 0 0.5px #454c61, 0 1px 3px rgb(0 0 0 / 0.38);
+  --seg-wash: rgb(255 255 255 / 0.06);
+  --seg-ink: #eef0f6;
+}
+
+/* Agent 模式令牌覆盖（含 Portal 浮层的 data-mellow-theme="agent"） */
+[data-mellow-theme='agent'] {
+  --sel-surface: var(--ag-surface);
+  --sel-readonly: var(--ag-sunken);
+  --sel-menu: var(--ag-surface);
+  --sel-ink: var(--ag-ink);
+  --sel-title: var(--ag-ink);
+  --sel-subtle: var(--ag-ink3);
+  --sel-faint: var(--ag-ink3);
+  --sel-icon: var(--ag-ink2);
+  --sel-glow: var(--ag-wash);
+  --sel-line: var(--ag-hair);
+  --sel-focus: var(--ag-canopy);
+  --sel-danger: var(--ag-cutaway);
+  --sel-danger-edge: var(--ag-cutaway);
+  --sel-shadow: 0 0 0 1px var(--ag-hair-strong), 0 1px 2px rgb(21 23 28 / 0.05);
+  --sel-shadow-hover: 0 0 0 1px var(--ag-canopy), 0 1px 3px rgb(21 23 28 / 0.08);
+  --sel-shadow-open: 0 0 0 1px var(--ag-canopy), 0 0 0 3px var(--ag-canopy-soft);
+  --sel-shadow-menu: 0 0 0 1px var(--ag-hair-strong), var(--ag-shadow);
+
+  --tpkc-surface: var(--ag-surface);
+  --tpkc-readonly: var(--ag-sunken);
+  --tpkc-menu: var(--ag-surface);
+  --tpkc-ink: var(--ag-ink);
+  --tpkc-title: var(--ag-ink);
+  --tpkc-subtle: var(--ag-ink3);
+  --tpkc-faint: var(--ag-ink3);
+  --tpkc-icon: var(--ag-ink2);
+  --tpkc-glow: var(--ag-wash);
+  --tpkc-focus: var(--ag-canopy);
+  --tpkc-danger: var(--ag-cutaway);
+
+  --chk-surface: var(--ag-surface);
+  --chk-border: var(--ag-hair-strong);
+  --chk-border-hover: var(--ag-canopy);
+  --chk-checked: var(--ag-action);
+  --chk-checked-ink: #ffffff;
+  --chk-danger: var(--ag-cutaway);
+  --chk-danger-ink: #ffffff;
+  --chk-ink: var(--ag-ink);
+  --chk-subtle: var(--ag-ink3);
+  --chk-focus: var(--ag-canopy);
+
+  --rg-surface: var(--ag-surface);
+  --rg-hover: var(--ag-card);
+  --rg-card-on: var(--ag-card-on);
+  --rg-border: var(--ag-hair);
+  --rg-border-on: var(--ag-canopy);
+  --rg-accent: var(--ag-canopy);
+  --rg-ink: var(--ag-ink);
+  --rg-ink-2: var(--ag-ink2);
+  --rg-ink-3: var(--ag-ink3);
+  --rg-focus: var(--ag-canopy);
+  --rg-danger: var(--ag-cutaway);
+
+  --seg-track: var(--ag-card);
+  --seg-card: var(--ag-surface);
+  --seg-card-shadow: 0 0 0 0.5px var(--ag-hair-strong), 0 1px 2px rgb(0 0 0 / 0.06);
+  --seg-fill: var(--ag-canopy-soft);
+  --seg-wash: var(--ag-wash);
+  --seg-line: var(--ag-hair);
+  --seg-ink: var(--ag-ink);
+  --seg-text: var(--ag-ink2);
+  --seg-hover-text: var(--ag-ink);
+  --seg-icon: var(--ag-ink2);
+  --seg-focus: var(--ag-canopy);
+  --seg-accent: var(--ag-accent-text);
+  --seg-accent-soft: var(--ag-canopy-soft);
+}
+
+.dark [data-mellow-theme='agent'] {
+  --sel-menu: #242731;
+  --sel-shadow-menu: 0 0 0 1px var(--ag-hair-strong), 0 14px 36px rgb(0 0 0 / 0.6);
+  --tpkc-menu: #242731;
+  --chk-surface: #252832;
+  --chk-border: rgba(255, 255, 255, 0.24);
+  --chk-checked: var(--ag-canopy);
+  --chk-checked-ink: #ffffff;
+  --chk-danger: var(--ag-cutaway);
+  --chk-danger-ink: #ffffff;
+  --rg-surface: #22252d;
+  --rg-hover: #292d37;
+  --rg-card-on: var(--ag-card-on);
+  --rg-border: var(--ag-hair-strong);
+  --seg-track: #181a21;
+  --seg-card: #2c303c;
+  --seg-card-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 1px 3px rgb(0 0 0 / 0.38);
+}
+
+/* TimePicker 尺寸与容器盒样式 */
+[data-slot='time-picker'][data-size='sm'] {
+  --tpkc-h: 28px;
+  --tpkc-px: 8px;
+  --tpkc-fs: 13px;
+  --tpkc-r: 6px;
+}
+[data-slot='time-picker'][data-size='md'] {
+  --tpkc-h: 34px;
+  --tpkc-px: 10px;
+  --tpkc-fs: 13px;
+  --tpkc-r: 8px;
+}
+[data-slot='time-picker'][data-size='lg'] {
+  --tpkc-h: 36px;
+  --tpkc-px: 11px;
+  --tpkc-fs: 13px;
+  --tpkc-r: 9px;
+}
+[data-slot='time-picker-box'] {
+  height: var(--tpkc-h, 34px);
+  padding: 0 6px 0 var(--tpkc-px, 10px);
+  border-radius: var(--tpkc-r, 8px);
+  box-shadow: var(--tpkc-shadow);
+  transition: box-shadow 140ms var(--inputs-ease), background-color 140ms var(--inputs-ease);
+}
+[data-slot='time-picker']:not([data-disabled='true']) [data-slot='time-picker-box']:hover {
+  box-shadow: var(--tpkc-shadow-hover);
+}
+[data-slot='time-picker'][data-open='true'] [data-slot='time-picker-box'],
+[data-slot='time-picker']:not([data-disabled='true']) [data-slot='time-picker-box']:focus-within {
+  box-shadow: var(--tpkc-shadow-open);
+}
+[data-slot='time-picker'][data-disabled='true'] [data-slot='time-picker-box'] {
+  background: var(--tpkc-readonly);
+  cursor: not-allowed;
+}
+[data-slot='time-picker-content'] {
+  box-shadow: var(--tpkc-shadow-menu);
+  animation: sel-in 180ms var(--inputs-ease) both;
+}
+[data-slot='time-picker-glow'] {
+  transition: transform 160ms var(--inputs-ease);
+}
+
+/* RadioGroup 说明卡片 / 列表样式（参考 Mellow m-rg） */
+.m-rg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.m-rg__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.m-rg__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rg-ink);
+}
+.m-rg__required {
+  margin-left: 3px;
+  color: var(--rg-danger);
+}
+.m-rg__desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rg-ink-3);
+}
+.m-rg__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.m-rg[data-variant='card'] .m-rg__list {
+  display: grid;
+  grid-template-columns: repeat(var(--m-rg-cols, 1), minmax(0, 1fr));
+  gap: 8px;
+}
+.m-rg__item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--rg-border);
+  background: var(--rg-surface);
+  padding: 9px 11px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--rg-ink);
+  cursor: pointer;
+  transition: border-color 140ms var(--inputs-ease), background-color 140ms var(--inputs-ease), opacity 140ms var(--inputs-ease);
+  outline: none;
+}
+.m-rg__item:hover:not(:disabled):not([data-state='checked']) {
+  background: var(--rg-hover);
+  border-color: var(--rg-border-on);
+}
+.m-rg__item:focus-visible {
+  outline: 2px solid var(--rg-focus);
+  outline-offset: 2px;
+}
+.m-rg__item[data-state='checked'] {
+  border-color: var(--rg-border-on);
+  background: var(--rg-card-on);
+}
+.m-rg__item:disabled {
+  cursor: default;
+}
+.m-rg__item:disabled:not([data-state='checked']) {
+  opacity: 0.5;
+}
+.m-rg__control {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1.5px solid var(--rg-border);
+  background: var(--rg-surface);
+  transition: border-color 140ms var(--inputs-ease), background-color 140ms var(--inputs-ease);
+}
+.m-rg__item[data-state='checked'] .m-rg__control {
+  border-color: var(--rg-accent);
+  background: var(--rg-accent);
+}
+.m-rg__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #ffffff;
+  transform: scale(0);
+  transition: transform 160ms var(--inputs-ease);
+}
+.m-rg__item[data-state='checked'] .m-rg__dot {
+  transform: scale(1);
+}
+.m-rg__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.m-rg__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-rg__item-label {
+  font-weight: 500;
+  color: var(--rg-ink);
+}
+.m-rg__item-desc {
+  font-size: 11.5px;
+  color: var(--rg-ink-3);
+}
+.m-rg__meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--rg-ink-3);
+}
+.m-rg__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rg-danger);
+}
+
+/* 关键帧动效 */
+@keyframes sel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes sel-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes sel-message {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes tpkc-message {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes seg-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='time-picker-content'],
+  [data-slot='time-picker-glow'],
+  .m-rg__item,
+  .m-rg__control,
+  .m-rg__dot {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

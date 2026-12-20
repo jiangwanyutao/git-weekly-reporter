@@ -12,6 +12,7 @@ import {
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
 import { HoverCopyButton } from '@/components/HoverCopyButton';
+import { RadioGroup } from '@/components/ui/mellow';
 import { MessageActions } from '@/components/ai-elements/message';
 import { AgentThinkingBlock } from '@/components/ai-elements/reasoning';
 import { AgentToolTrace } from '@/components/ai-elements/tool';
@@ -226,37 +227,20 @@ export function AgentChatView({
             <b className="text-[13px] font-semibold text-[var(--ag-ink)]">
               {msg.questionnaire.question}
             </b>
-            {msg.questionnaire.options.map((opt) => {
-              const checked = msg.questionnaire?.selected === opt.label;
-              const resolved = Boolean(msg.questionnaire?.resolved);
-              return (
-                <label
-                  key={opt.label}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-[12.5px] transition-colors',
-                    resolved ? 'cursor-default' : 'cursor-pointer',
-                    checked
-                      ? 'border-[var(--ag-canopy)] bg-[var(--ag-card-on)]'
-                      : resolved
-                        ? 'pointer-events-none border-[var(--ag-hair)] opacity-50'
-                        : 'border-[var(--ag-hair)] hover:bg-[var(--ag-card)]',
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`quest-${msg.questionnaire?.id}`}
-                    checked={checked}
-                    disabled={resolved}
-                    onChange={() => onSelectQuestionnaire(msg.id, opt.label)}
-                    className="m-0 accent-[var(--ag-action)]"
-                  />
-                  <span className="text-[var(--ag-ink)]">{opt.label}</span>
-                  {opt.hint && (
-                    <small className="ml-auto text-[11px] text-[var(--ag-ink3)]">{opt.hint}</small>
-                  )}
-                </label>
-              );
-            })}
+            <RadioGroup
+              variant="card"
+              themeVariant="agent"
+              name={`quest-${msg.questionnaire.id}`}
+              ariaLabel={msg.questionnaire.question}
+              value={msg.questionnaire.selected ?? ''}
+              disabled={Boolean(msg.questionnaire.resolved)}
+              onValueChange={(label) => onSelectQuestionnaire(msg.id, label)}
+              options={msg.questionnaire.options.map((opt) => ({
+                value: opt.label,
+                label: opt.label,
+                meta: opt.hint,
+              }))}
+            />
           </div>
         )}
 

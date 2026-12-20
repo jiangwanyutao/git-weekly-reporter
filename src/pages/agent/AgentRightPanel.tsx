@@ -16,6 +16,7 @@ import { buildAgentHandoffPrompt } from '@/lib/agent-handoff';
 import { parseReportGroups } from '@/lib/agent/citations';
 import { isWeeklyReport } from '@/lib/period-summary';
 import { PeriodReportView } from '@/components/period-report';
+import { SegmentedControl } from '@/components/ui/mellow';
 import { useMcpRuntimeStore } from '@/store/mcp-runtime';
 import { AgentReportContent } from './AgentReportCard';
 import type { AgentConversation, AppSettings, FileChange, Report } from '@/types';
@@ -220,36 +221,18 @@ export function AgentRightPanel({
         )}
       >
       <div className="flex h-[46px] shrink-0 items-center gap-1 border-b border-[var(--ag-hair)] pl-2.5 pr-2">
-        <div
-          role="tablist"
+        <SegmentedControl
+          size="sm"
+          themeVariant="agent"
           aria-label="右侧面板标签"
-          className="inline-flex rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
-        >
-          {(
-            [
-              ['report', '周报'],
-              ['overview', '概况'],
-              ['files', '涉及改动'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              data-right-tab={id}
-              aria-selected={activeTab === id}
-              onClick={() => onTabChange(id)}
-              className={cn(
-                'h-6 whitespace-nowrap rounded-[6px] px-2.5 text-[11.5px] font-semibold transition-colors',
-                activeTab === id
-                  ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
-                  : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          value={activeTab}
+          onValueChange={(val) => onTabChange(val as RightPanelTab)}
+          options={[
+            { value: 'report', label: '周报', itemDataAttrs: { 'data-right-tab': 'report' } },
+            { value: 'overview', label: '概况', itemDataAttrs: { 'data-right-tab': 'overview' } },
+            { value: 'files', label: '涉及改动', itemDataAttrs: { 'data-right-tab': 'files' } },
+          ]}
+        />
         <span className="flex-1" />
         <button
           type="button"

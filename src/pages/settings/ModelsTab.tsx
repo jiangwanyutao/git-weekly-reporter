@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select } from '@/components/ui/mellow';
 import {
   type ProviderTestResult,
   SETTINGS_BTN,
@@ -156,6 +156,10 @@ export function ModelsTab({
         </div>
         <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
           <Select
+            size="lg"
+            aria-label="选择看图模型提供商"
+            placeholder="跟随当前在用模型"
+            className="w-[240px] max-w-full flex-1"
             value={visionSelectValue}
             onValueChange={(value) => {
               if (value === FOLLOW_ACTIVE_VALUE) {
@@ -164,24 +168,17 @@ export function ModelsTab({
                 onVisionProviderChange(value);
               }
             }}
-          >
-            <SelectTrigger
-              aria-label="选择看图模型提供商"
-              className={cn(SETTINGS_INPUT, 'w-[240px] max-w-full flex-1')}
-            >
-              <SelectValue placeholder="跟随当前在用模型" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={FOLLOW_ACTIVE_VALUE}>
-                跟随当前在用模型（{activeProvider ? `${activeProvider.name} · ${activeProvider.model || '未填'}` : '未设置'}）
-              </SelectItem>
-              {providers.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name || '未命名提供商'} · {p.model || '未填写模型名'}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={[
+              {
+                value: FOLLOW_ACTIVE_VALUE,
+                label: `跟随当前在用模型（${activeProvider ? `${activeProvider.name} · ${activeProvider.model || '未填'}` : '未设置'}）`,
+              },
+              ...providers.map((p) => ({
+                value: p.id,
+                label: `${p.name || '未命名提供商'} · ${p.model || '未填写模型名'}`,
+              })),
+            ]}
+          />
           <input
             type="text"
             aria-label="看图模型名覆盖"

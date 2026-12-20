@@ -12,6 +12,7 @@ import { syncReportToNotion } from '@/lib/notion';
 import { getReportKind } from '@/lib/period-summary';
 import { filterEnabledProjects } from '@/lib/projects';
 import { runReportGenerationPipeline } from '@/lib/report-generator';
+import { Checkbox } from '@/components/ui/mellow';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store';
 import { PROMPT_TEMPLATES } from '@/store/prompt-templates';
@@ -818,16 +819,15 @@ export function AgentShell() {
               对话记录会被删除，无法恢复。
             </p>
             {pendingDeleteReportCount > 0 && (
-              <label className="mb-4 flex cursor-pointer select-none items-center gap-2 text-[12.5px] text-[var(--ag-ink)]">
-                <input
-                  type="checkbox"
-                  data-conv-del-reports-checkbox
-                  checked={deleteWithReports}
-                  onChange={(e) => setDeleteWithReports(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-[var(--ag-cutaway)]"
-                />
-                <span>同时删除这个对话生成的周报（{pendingDeleteReportCount} 份）</span>
-              </label>
+              <Checkbox
+                themeVariant="agent"
+                tone="danger"
+                data-conv-del-reports-checkbox
+                checked={deleteWithReports}
+                onCheckedChange={(next) => setDeleteWithReports(next === true)}
+                label={`同时删除这个对话生成的周报（${pendingDeleteReportCount} 份）`}
+                className="mb-4 text-[12.5px]"
+              />
             )}
             <div className="flex justify-end gap-2">
               <button

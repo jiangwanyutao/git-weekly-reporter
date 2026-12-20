@@ -44,6 +44,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ReportContent } from '@/components/ReportContent';
 import { Input } from "@/components/ui/input"
+import { SegmentedControl } from '@/components/ui/mellow';
 import { DatePickerWithRange } from '@/components/ui/date-range-picker';
 import { WeeklyActivityHeatmap } from '@/components/ui/weekly-activity-heatmap';
 import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
@@ -321,25 +322,16 @@ export default function HistoryPage() {
               />
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex h-8 items-center rounded-md border border-border bg-muted p-[3px]">
-                {(
-                  [
-                    ['all', '全部'],
-                    ['month', '本月'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => setScope(key)}
-                    className={cn(
-                      'h-full rounded-[5px] px-3 text-[13px] font-medium text-muted-foreground transition-colors',
-                      scope === key && 'bg-card text-foreground shadow-sm'
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="md"
+                aria-label="时间范围"
+                value={scope}
+                onValueChange={(val) => setScope(val as Scope)}
+                options={[
+                  { value: 'all', label: '全部', itemDataAttrs: { 'data-hist-scope': 'all' } },
+                  { value: 'month', label: '本月', itemDataAttrs: { 'data-hist-scope': 'month' } },
+                ]}
+              />
               <DatePickerWithRange
                 date={dateRange}
                 setDate={setDateRange}
@@ -347,34 +339,18 @@ export default function HistoryPage() {
               />
             </div>
             {/* 报告类型筛选：周报 / 月度总结 / 年度总结 */}
-            <div
-              role="tablist"
+            <SegmentedControl
+              size="sm"
+              fullWidth
               aria-label="报告类型"
-              className="grid grid-cols-3 rounded-md border border-border bg-muted p-[2px]"
-            >
-              {(
-                [
-                  ['weekly', '周报'],
-                  ['monthly', '月度总结'],
-                  ['yearly', '年度总结'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  data-hist-kind={key}
-                  aria-selected={kindFilter === key}
-                  onClick={() => setKindFilter(key)}
-                  className={cn(
-                    'h-6 rounded-[4px] text-xs font-medium text-muted-foreground transition-colors',
-                    kindFilter === key && 'bg-card text-foreground shadow-sm',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+              value={kindFilter}
+              onValueChange={(val) => setKindFilter(val as ReportKind)}
+              options={[
+                { value: 'weekly', label: '周报', itemDataAttrs: { 'data-hist-kind': 'weekly' } },
+                { value: 'monthly', label: '月度总结', itemDataAttrs: { 'data-hist-kind': 'monthly' } },
+                { value: 'yearly', label: '年度总结', itemDataAttrs: { 'data-hist-kind': 'yearly' } },
+              ]}
+            />
           </div>
 
           <ScrollArea className="min-h-0 flex-1">

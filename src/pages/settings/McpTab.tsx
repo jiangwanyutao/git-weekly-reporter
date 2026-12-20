@@ -13,6 +13,7 @@ import {
   ZapIcon,
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
+import { SegmentedControl } from '@/components/ui/mellow';
 import {
   MCP_CLIENTS,
   MCP_TOOLS_INFO,
@@ -205,24 +206,14 @@ export function McpTab({
         <div className="mt-4 grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium text-[var(--sp-ink)]">允许谁连接</span>
-            <div className="inline-flex w-max gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-              {HOST_OPTIONS.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  disabled={!draftMcp.enabled}
-                  onClick={() => onHostChange(value)}
-                  className={cn(
-                    'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50',
-                    draftMcp.host === value
-                      ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                      : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              size="md"
+              aria-label="允许谁连接"
+              disabled={!draftMcp.enabled}
+              value={draftMcp.host}
+              onValueChange={(val) => onHostChange(val as McpHost)}
+              options={HOST_OPTIONS.map(([value, label]) => ({ value, label }))}
+            />
             {draftMcp.host === '0.0.0.0' ? (
               <div className="mt-1 flex items-start gap-2 rounded-[10px] bg-[var(--sp-warn-soft)] px-3 py-2.5 text-xs text-[var(--sp-warn)]">
                 <TriangleAlertIcon size={14} className="mt-0.5 shrink-0" />
@@ -354,23 +345,13 @@ export function McpTab({
           </div>
         </div>
 
-        <div className="inline-flex gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-          {MCP_CLIENTS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => onClientChange(value)}
-              className={cn(
-                'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all',
-                client === value
-                  ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                  : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="md"
+          aria-label="接入编程工具"
+          value={client}
+          onValueChange={(val) => onClientChange(val as McpClientId)}
+          options={MCP_CLIENTS.map(([value, label]) => ({ value, label }))}
+        />
 
         <div
           data-mcp-snippet

@@ -60,6 +60,7 @@
     "media-chrome": "^4.17.2",
     "motion": "^12.29.2",
     "nanoid": "^5.1.6",
+    "radix-ui": "^1.9.1",
     "react": "^19.1.0",
     "react-day-picker": "^9.13.0",
     "react-dom": "^19.1.0",

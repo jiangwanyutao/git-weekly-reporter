@@ -1,4 +1,5 @@
 import { PaletteIcon } from '@animateicons/react/lucide';
+import { SegmentedControl } from '@/components/ui/mellow';
 import { cn } from '@/lib/utils';
 import type { AppSettings, UiMode } from '@/types';
 import { SETTINGS_CARD, tileToneStyle } from './shared';
@@ -83,23 +84,16 @@ export function GeneralTab({
 
         <div className="mt-[18px] flex flex-col gap-2">
           <span className="text-[13px] font-medium">主题</span>
-          <div className="inline-flex w-max gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-            {THEME_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => onThemeChange(opt.value)}
-                className={cn(
-                  'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-colors',
-                  theme === opt.value
-                    ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                    : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            size="md"
+            aria-label="主题"
+            value={theme}
+            onValueChange={(val) => onThemeChange(val as AppSettings['theme'])}
+            options={THEME_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+            }))}
+          />
         </div>
       </section>
     </div>

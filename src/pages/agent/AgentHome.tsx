@@ -12,6 +12,7 @@ import {
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
 import dayjs from 'dayjs';
+import { Checkbox } from '@/components/ui/mellow';
 import { MellowDateRangePicker } from '@/components/ui/mellow-date-range-picker';
 import { getActiveProvider } from '@/lib/glm';
 import { cn } from '@/lib/utils';
@@ -471,18 +472,14 @@ export function AgentHome({
                     enabledProjects.map((p) => {
                       const checked = selectedProjectIdSet.has(p.id);
                       return (
-                        <label
+                        <Checkbox
                           key={p.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-1.5 text-xs text-[var(--ag-ink)] hover:bg-[var(--ag-wash)]"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleProjectId(p.id)}
-                            className="accent-[var(--ag-action)]"
-                          />
-                          <span className="truncate">{p.alias || p.name}</span>
-                        </label>
+                          themeVariant="agent"
+                          checked={checked}
+                          onCheckedChange={() => toggleProjectId(p.id)}
+                          label={p.alias || p.name}
+                          className="w-full rounded-[7px] px-2 py-1.5 text-xs transition-colors hover:bg-[var(--ag-wash)]"
+                        />
                       );
                     })
                   )}

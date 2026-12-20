@@ -31,6 +31,7 @@ import {
 } from '@/lib/period-summary';
 import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
 import { PeriodReportView } from '@/components/period-report';
+import { SegmentedControl } from '@/components/ui/mellow';
 import { WeeklyActivityHeatmap } from '@/components/ui/weekly-activity-heatmap';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store';
@@ -337,65 +338,29 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
               />
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
-              <div
-                role="tablist"
+              <SegmentedControl
+                size="sm"
+                themeVariant="agent"
                 aria-label="时间范围"
-                className="inline-flex rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
-              >
-                {(
-                  [
-                    ['all', '全部'],
-                    ['month', '本月'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    data-hist-scope={id}
-                    aria-selected={scope === id}
-                    onClick={() => setScope(id)}
-                    className={cn(
-                      'h-6 rounded-[6px] px-2 text-[11.5px] font-semibold transition-colors',
-                      scope === id
-                        ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
-                        : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div
-                role="tablist"
+                value={scope}
+                onValueChange={(val) => setScope(val as HistoryScope)}
+                options={[
+                  { value: 'all', label: '全部', itemDataAttrs: { 'data-hist-scope': 'all' } },
+                  { value: 'month', label: '本月', itemDataAttrs: { 'data-hist-scope': 'month' } },
+                ]}
+              />
+              <SegmentedControl
+                size="sm"
+                themeVariant="agent"
                 aria-label="报告类型"
-                className="inline-flex rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] p-0.5"
-              >
-                {(
-                  [
-                    ['weekly', '周报'],
-                    ['monthly', '月度总结'],
-                    ['yearly', '年度总结'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    data-hist-kind={id}
-                    aria-selected={kindFilter === id}
-                    onClick={() => setKindFilter(id)}
-                    className={cn(
-                      'h-6 rounded-[6px] px-2 text-[11.5px] font-semibold transition-colors',
-                      kindFilter === id
-                        ? 'bg-[var(--ag-surface)] text-[var(--ag-ink)] shadow-[0_0_0_.5px_var(--ag-hair-strong),0_1px_2px_rgba(0,0,0,.06)]'
-                        : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink)]',
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                value={kindFilter}
+                onValueChange={(val) => setKindFilter(val as ReportKind)}
+                options={[
+                  { value: 'weekly', label: '周报', itemDataAttrs: { 'data-hist-kind': 'weekly' } },
+                  { value: 'monthly', label: '月度总结', itemDataAttrs: { 'data-hist-kind': 'monthly' } },
+                  { value: 'yearly', label: '年度总结', itemDataAttrs: { 'data-hist-kind': 'yearly' } },
+                ]}
+              />
             </div>
           </div>
 

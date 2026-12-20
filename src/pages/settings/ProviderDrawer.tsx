@@ -17,7 +17,7 @@ import { fetchProviderModels, type ProviderModel } from '@/lib/provider-models';
 import { cn } from '@/lib/utils';
 import type { ModelProvider, ProviderProtocol } from '@/types';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SegmentedControl, Select } from '@/components/ui/mellow';
 import { ProviderAdvancedSection } from './ProviderAdvancedSection';
 import {
   ConfirmDialog,
@@ -202,23 +202,17 @@ export function ProviderDrawer({
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="prov-protocol" className="text-[13px] font-medium">接口协议</label>
                     <Select
+                      id="prov-protocol"
+                      size="lg"
+                      aria-label="接口协议"
                       disabled={provider.builtin}
                       value={provider.protocol}
-                      onValueChange={(value: ProviderProtocol) => onUpdate(provider.id, { protocol: value })}
-                    >
-                      <SelectTrigger
-                        id="prov-protocol"
-                        aria-label="接口协议"
-                        className="h-9 rounded-[9px] border-[var(--sp-line-2)] bg-[var(--sp-surface)] text-[13px] text-[var(--sp-ink)] disabled:bg-[var(--sp-sunken)] disabled:text-[var(--sp-ink-3)] [&>span]:truncate"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PROVIDER_PROTOCOLS.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      onValueChange={(value) => onUpdate(provider.id, { protocol: value as ProviderProtocol })}
+                      options={PROVIDER_PROTOCOLS.map((item) => ({
+                        value: item.value,
+                        label: item.label,
+                      }))}
+                    />
                   </div>
                 </div>
 
@@ -232,23 +226,16 @@ export function ProviderDrawer({
                     placeholder={endpointMode === 'base' ? 'https://example.com/v1' : 'https://example.com/v1/chat/completions'}
                     className={cn(SETTINGS_INPUT, 'font-mono text-xs')}
                   />
-                  <div className="inline-flex w-fit gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-                    {([['base', '基础地址 · 自动拼接'], ['full', '完整请求地址']] as const).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => onUpdate(provider.id, { endpointMode: mode })}
-                        className={cn(
-                          'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all',
-                          endpointMode === mode
-                            ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                            : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="md"
+                    aria-label="接口地址模式"
+                    value={endpointMode}
+                    onValueChange={(mode) => onUpdate(provider.id, { endpointMode: mode as 'base' | 'full' })}
+                    options={[
+                      { value: 'base', label: '基础地址 · 自动拼接' },
+                      { value: 'full', label: '完整请求地址' },
+                    ]}
+                  />
                   <span data-endpoint-preview className="break-all text-xs text-[var(--sp-ink-3)]">
                     {endpointPreview ? <>实际请求：<span className="font-mono text-xs">{endpointPreview}</span></> : '填写有效地址后显示实际请求地址'}
                   </span>
@@ -260,19 +247,20 @@ export function ProviderDrawer({
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="prov-auth" className="text-[13px] font-medium">认证方式</label>
                   <Select
+                    id="prov-auth"
+                    size="lg"
+                    aria-label="认证方式"
                     value={provider.authMode ?? 'auto'}
-                    onValueChange={(authMode: 'auto' | 'bearer' | 'api-key' | 'none') => onUpdate(provider.id, { authMode })}
-                  >
-                    <SelectTrigger id="prov-auth" aria-label="认证方式" className="h-9 rounded-[9px] border-[var(--sp-line-2)] bg-[var(--sp-surface)] text-[13px] text-[var(--sp-ink)]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="auto">自动（按协议）</SelectItem>
-                      <SelectItem value="bearer">Authorization: Bearer</SelectItem>
-                      <SelectItem value="api-key">x-api-key 请求头</SelectItem>
-                      <SelectItem value="none">不认证</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    onValueChange={(authMode) =>
+                      onUpdate(provider.id, { authMode: authMode as 'auto' | 'bearer' | 'api-key' | 'none' })
+                    }
+                    options={[
+                      { value: 'auto', label: '自动（按协议）' },
+                      { value: 'bearer', label: 'Authorization: Bearer' },
+                      { value: 'api-key', label: 'x-api-key 请求头' },
+                      { value: 'none', label: '不认证' },
+                    ]}
+                  />
                   <span className="text-xs text-[var(--sp-ink-3)]">默认按协议设置请求头；无需密钥的服务可选不认证。</span>
                 </div>
 

@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SegmentedControl, Select } from '@/components/ui/mellow';
 import {
   SETTINGS_BTN,
   SETTINGS_BTN_PRIMARY,
@@ -125,61 +125,43 @@ export function ProjectEditDialog({ project, globalAuthorName, onClose, onSave }
 
             <div className="flex flex-col gap-2">
               <span className="text-[13px] font-medium text-[var(--sp-ink)]">抓取分支</span>
-              <div className="inline-flex w-fit flex-wrap gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-                {(
-                  [
-                    ['current', '仅当前分支'],
-                    ['all', '全部分支（推荐，不漏提交）'],
-                    ['specific', '指定分支'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setBranchMode(value);
-                      if (value === 'specific' && !branchValue && branchOptions[0]) {
-                        setBranchValue(branchOptions[0]);
-                      }
-                      setFormErrors((prev) => ({ ...prev, branch: undefined }));
-                    }}
-                    className={cn(
-                      'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all',
-                      branchMode === value
-                        ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                        : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="md"
+                aria-label="抓取分支模式"
+                value={branchMode}
+                onValueChange={(value) => {
+                  const next = value as BranchMode;
+                  setBranchMode(next);
+                  if (next === 'specific' && !branchValue && branchOptions[0]) {
+                    setBranchValue(branchOptions[0]);
+                  }
+                  setFormErrors((prev) => ({ ...prev, branch: undefined }));
+                }}
+                options={[
+                  { value: 'current', label: '仅当前分支' },
+                  { value: 'all', label: '全部分支（推荐，不漏提交）' },
+                  { value: 'specific', label: '指定分支' },
+                ]}
+              />
               {branchMode === 'specific' && (
                 <>
                   <Select
+                    size="lg"
+                    aria-label="选择指定分支"
+                    aria-invalid={Boolean(formErrors.branch)}
+                    placeholder={loadingGitMeta ? '正在读取分支列表…' : '选择分支'}
+                    triggerClassName={cn('font-mono text-xs', formErrors.branch && SETTINGS_INPUT_ERR)}
                     value={branchValue}
                     onValueChange={(value) => {
                       setBranchValue(value);
                       setFormErrors((prev) => ({ ...prev, branch: undefined }));
                     }}
-                  >
-                    <SelectTrigger
-                      aria-label="选择指定分支"
-                      className={cn(
-                        'h-9 rounded-[9px] border-[var(--sp-line-2)] bg-[var(--sp-surface)] font-mono text-xs text-[var(--sp-ink)]',
-                        formErrors.branch && SETTINGS_INPUT_ERR,
-                      )}
-                    >
-                      <SelectValue placeholder={loadingGitMeta ? '正在读取分支列表…' : '选择分支'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {branchOptions.map((b) => (
-                        <SelectItem key={b} value={b} className="font-mono text-xs">
-                          {b}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={branchOptions.map((b) => ({
+                      value: b,
+                      label: b,
+                      itemClassName: 'font-mono text-xs',
+                    }))}
+                  />
                   {formErrors.branch && (
                     <span className="flex items-center gap-1.5 text-xs text-[var(--sp-bad)]">
                       <CircleAlertIcon size={14} />
@@ -192,61 +174,39 @@ export function ProjectEditDialog({ project, globalAuthorName, onClose, onSave }
 
             <div className="flex flex-col gap-2">
               <span className="text-[13px] font-medium text-[var(--sp-ink)]">统计作者</span>
-              <div className="inline-flex w-fit flex-wrap gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-                {(
-                  [
-                    ['inherit', '继承全局作者筛选'],
-                    ['all', '全部作者'],
-                    ['specific', '指定作者'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setAuthorMode(value);
-                      if (value === 'specific' && !authorValue && authorOptions[0]) {
-                        setAuthorValue(authorOptions[0]);
-                      }
-                      setFormErrors((prev) => ({ ...prev, author: undefined }));
-                    }}
-                    className={cn(
-                      'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all',
-                      authorMode === value
-                        ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                        : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="md"
+                aria-label="统计作者模式"
+                value={authorMode}
+                onValueChange={(value) => {
+                  const next = value as AuthorMode;
+                  setAuthorMode(next);
+                  if (next === 'specific' && !authorValue && authorOptions[0]) {
+                    setAuthorValue(authorOptions[0]);
+                  }
+                  setFormErrors((prev) => ({ ...prev, author: undefined }));
+                }}
+                options={[
+                  { value: 'inherit', label: '继承全局作者筛选' },
+                  { value: 'all', label: '全部作者' },
+                  { value: 'specific', label: '指定作者' },
+                ]}
+              />
               {authorMode === 'specific' ? (
                 <>
                   <Select
+                    size="lg"
+                    aria-label="选择指定作者"
+                    aria-invalid={Boolean(formErrors.author)}
+                    placeholder={loadingGitMeta ? '正在读取作者列表…' : '选择作者'}
+                    triggerClassName={cn(formErrors.author && SETTINGS_INPUT_ERR)}
                     value={authorValue}
                     onValueChange={(value) => {
                       setAuthorValue(value);
                       setFormErrors((prev) => ({ ...prev, author: undefined }));
                     }}
-                  >
-                    <SelectTrigger
-                      aria-label="选择指定作者"
-                      className={cn(
-                        'h-9 rounded-[9px] border-[var(--sp-line-2)] bg-[var(--sp-surface)] text-[13px] text-[var(--sp-ink)]',
-                        formErrors.author && SETTINGS_INPUT_ERR,
-                      )}
-                    >
-                      <SelectValue placeholder={loadingGitMeta ? '正在读取作者列表…' : '选择作者'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {authorOptions.map((a) => (
-                        <SelectItem key={a} value={a}>
-                          {a}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={authorOptions.map((a) => ({ value: a, label: a }))}
+                  />
                   {formErrors.author && (
                     <span className="flex items-center gap-1.5 text-xs text-[var(--sp-bad)]">
                       <CircleAlertIcon size={14} />

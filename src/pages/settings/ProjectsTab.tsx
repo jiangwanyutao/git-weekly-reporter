@@ -8,6 +8,7 @@ import {
   UserIcon,
 } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
+import { SegmentedControl } from '@/components/ui/mellow';
 import { countProjectStatus, isProjectEnabled } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 import type { Project } from '@/types';
@@ -136,29 +137,17 @@ export function ProjectsTab({
           />
         </label>
 
-        <div className="inline-flex gap-0.5 rounded-[10px] bg-[var(--sp-sunken)] p-[3px]">
-          {(
-            [
-              ['all', `全部 ${counts.total}`],
-              ['on', `启用 ${counts.enabled}`],
-              ['off', `停用 ${counts.disabled}`],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setFilter(value)}
-              className={cn(
-                'h-[30px] rounded-[8px] px-3 text-xs font-medium transition-all',
-                filter === value
-                  ? 'bg-[var(--sp-surface)] text-[var(--sp-primary-ink)] shadow-[0_1px_2px_rgb(40_30_120/0.12)]'
-                  : 'text-[var(--sp-ink-2)] hover:text-[var(--sp-ink)]',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="md"
+          aria-label="项目状态筛选"
+          value={filter}
+          onValueChange={(val) => setFilter(val as 'all' | 'on' | 'off')}
+          options={[
+            { value: 'all', label: `全部 ${counts.total}` },
+            { value: 'on', label: `启用 ${counts.enabled}` },
+            { value: 'off', label: `停用 ${counts.disabled}` },
+          ]}
+        />
 
         <div className="sp-proj-author ml-auto flex items-center gap-2 rounded-[11px] border border-[var(--sp-line)] bg-[var(--sp-surface)] py-1 pl-3 pr-1">
           <UserIcon size={15} className="shrink-0 text-[var(--sp-ink-3)]" />

@@ -30,7 +30,7 @@ import {
 } from '@animateicons/react/lucide';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select } from '@/components/ui/mellow';
 import { PROMPT_TEMPLATES, CUSTOM_TEMPLATE_ID, selectTemplate } from '@/store/prompt-templates';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -428,25 +428,19 @@ export default function Dashboard() {
             </span>
           </div>
           <Select
+            size="lg"
+            aria-label="按作者筛选"
+            placeholder="全部作者"
+            triggerIcon={<UserIcon size={14} />}
+            triggerTitle={settings.authorName || '全部作者'}
+            className="w-auto min-w-[130px] max-w-[170px]"
             value={settings.authorName || 'all'}
             onValueChange={(val) => updateSettings({ authorName: val === 'all' ? '' : val })}
-          >
-            <SelectTrigger
-              title={settings.authorName || '全部作者'}
-              className="h-9 w-auto min-w-[130px] max-w-[170px] gap-2 overflow-hidden text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
-            >
-              <UserIcon size={14} className="text-muted-foreground" />
-              <SelectValue placeholder="全部作者" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部作者</SelectItem>
-              {authors.map((a) => (
-                <SelectItem key={a} value={a}>
-                  {a}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={[
+              { value: 'all', label: '全部作者' },
+              ...authors.map((a) => ({ value: a, label: a })),
+            ]}
+          />
           <Button variant="outline" data-dashboard-refresh onClick={() => void loadLogs({ notifySuccess: true })} disabled={loading || generating}>
             <RefreshCwIcon size={16} className={loading ? 'animate-spin' : ''} />
             刷新
@@ -596,51 +590,43 @@ export default function Dashboard() {
             </div>
             <div className="dash-preview-controls">
               <div className="dash-preview-selects">
-                <Select value={settings.activeProviderId} onValueChange={(id) => updateSettings({ activeProviderId: id })} disabled={generating}>
-                  <SelectTrigger
-                    title={activeProviderTitle}
-                    className="h-9 w-auto min-w-[130px] gap-1.5 text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
-                  >
-                    <CpuIcon size={14} className="text-muted-foreground" />
-                    <SelectValue placeholder="选择模型" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {settings.providers.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
                 <Select
+                  size="lg"
+                  aria-label="选择模型"
+                  placeholder="选择模型"
+                  triggerIcon={<CpuIcon size={14} />}
+                  triggerTitle={activeProviderTitle}
+                  className="w-auto min-w-[130px]"
+                  value={settings.activeProviderId}
+                  onValueChange={(id) => updateSettings({ activeProviderId: id })}
+                  disabled={generating}
+                  options={settings.providers.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                  }))}
+                />
+                <Select
+                  size="lg"
+                  aria-label="选择提示词模板"
+                  placeholder="提示词模板"
+                  triggerIcon={<FileTextIcon size={14} />}
+                  triggerTitle={activeTemplateName}
+                  className="w-auto max-w-[150px]"
                   value={activeTemplateId}
                   onValueChange={(id) => updateSettings(selectTemplate(settings, id))}
                   disabled={generating}
-                >
-                  <SelectTrigger
-                    title={activeTemplateName}
-                    className="h-9 w-auto max-w-[150px] gap-1.5 overflow-hidden text-[13px] [&>span]:min-w-0 [&>span]:truncate [&_svg]:shrink-0"
-                  >
-                    <FileTextIcon size={14} className="text-muted-foreground" />
-                    <SelectValue placeholder="提示词模板" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PROMPT_TEMPLATES.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                    {(settings.customTemplates?.length ?? 0) > 0 && <SelectSeparator />}
-                    {(settings.customTemplates ?? []).map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                    {settings.promptTemplateId === CUSTOM_TEMPLATE_ID && (
-                      <SelectItem value={CUSTOM_TEMPLATE_ID}>自定义（已手动修改）</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
+                  options={[
+                    ...PROMPT_TEMPLATES.map((t) => ({ value: t.id, label: t.name })),
+                    ...(settings.customTemplates ?? []).map((t, idx) => ({
+                      value: t.id,
+                      label: t.name,
+                      separatorBefore: idx === 0,
+                    })),
+                    ...(settings.promptTemplateId === CUSTOM_TEMPLATE_ID
+                      ? [{ value: CUSTOM_TEMPLATE_ID, label: '自定义（已手动修改）' }]
+                      : []),
+                  ]}
+                />
               </div>
               <div className="dash-preview-primary">
                 {generating ? (
