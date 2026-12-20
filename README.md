@@ -1,5 +1,7 @@
 <h2 align="center">Git Weekly Reporter：基于 Git 提交记录的 AI 周报桌面应用</h2>
 
+<p align="center"><img src="docs/images/home.png" alt="Agent 模式：对话生成周报" width="92%"></p>
+
 <p align="center">
   <a href="https://github.com/jiangwanyutao/git-weekly-reporter"><img src="https://img.shields.io/badge/Project%20Page-GitHub-blue" alt="Project Page"></a>
   <a href="https://github.com/jiangwanyutao/git-weekly-reporter/releases/latest"><img src="https://img.shields.io/github/v/release/jiangwanyutao/git-weekly-reporter?label=Release&color=brightgreen" alt="Release"></a>
@@ -211,27 +213,37 @@ pnpm test                                 # node:test 单元测试，需要 Node
 
 ## 产品预览
 
-### 仪表盘
+### Agent 模式
 
-拉取多项目提交、勾选筛选、流式生成并预览周报。
-
-<p align="center">
-  <img src="image.png" alt="仪表盘：拉取提交与生成周报" width="92%">
-</p>
+按周查看全年周报活跃热力图，支持关键词检索、按类型筛选、逐条复制与一键导出。
 
 <p align="center">
-  <img src="image-1.png" alt="仪表盘：周报结果预览" width="92%">
+  <img src="docs/images/history.png" alt="Agent 模式：历史周报与全年周活跃热力图" width="92%">
 </p>
 
-### 设置与历史
+### 月度与年度总结
+
+基于已保存周报自动去重汇总，进入翻页式报告页展示核心数字、项目排行、高光时刻与完整正文。
+
+<p align="center">
+  <img src="docs/images/period-summary.png" alt="年度总结：翻页式报告核心数字页" width="92%">
+</p>
+
+### 经典模式仪表盘
+
+按日期与作者拉取多项目 Git 提交，逐条勾选筛选并流式生成结构化周报预览。
+
+<p align="center">
+  <img src="docs/images/dashboard.png" alt="经典模式仪表盘：提交列表与周报预览" width="92%">
+</p>
+
+### 设置
+
+集中管理本地 Git 仓库的分支与作者抓取范围，以及内置和自定义提示词模板库。
 
 | 设置：项目管理与抓取范围 | 设置：提示词模板库 |
 |--------------------------|--------------------|
-| <img src="image-2.png" alt="设置：项目管理" width="100%"> | <img src="image-4.png" alt="设置：提示词模板" width="100%"> |
-
-<p align="center">
-  <img src="image-3.png" alt="历史周报：检索、复制与同步" width="92%">
-</p>
+| <img src="docs/images/settings-projects.png" alt="设置：Git 项目管理与抓取范围" width="100%"> | <img src="docs/images/settings-prompts.png" alt="设置：提示词模板库" width="100%"> |
 
 ## 参与贡献
 
