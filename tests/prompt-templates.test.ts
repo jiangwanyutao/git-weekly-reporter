@@ -193,7 +193,7 @@ test('逐个功能点写：模板可以被选中，重启后仍保持选中并�
   assert.equal(restored.promptTemplate, PROMPT_TEMPLATES.find((t) => t.id === 'few-commits')!.content);
 });
 
-test('研发四组周报模板：按钉钉四字段输出、含四分之一到二分之一条目规则，且不改变默认模板', () => {
+test('研发四组周报模板：按钉钉四字段输出、跨模块合并同一功能并去除 AI 腔，且不改变默认模板', () => {
   const tpl = PROMPT_TEMPLATES.find((t) => t.id === RD4_WEEKLY_TEMPLATE_ID);
   assert.ok(tpl, '缺少 rd4-weekly 内置模板');
   assert.equal(tpl.id, 'rd4-weekly');
@@ -205,7 +205,7 @@ test('研发四组周报模板：按钉钉四字段输出、含四分之一到�
   assert.equal(DEFAULT_TEMPLATE_ID, 'feature-merge');
   assert.equal(PROMPT_TEMPLATES[0].id, 'feature-merge');
 
-  // 钉钉研发四组周报 4 个字段、条目数控制与不编造数字要求
+  // 钉钉研发四组周报 4 个字段、跨模块按功能归并、去 AI 腔与不编造数字要求
   for (const required of [
     '工作内容情况',
     '项目耗时',
@@ -213,13 +213,19 @@ test('研发四组周报模板：按钉钉四字段输出、含四分之一到�
     '总工时',
     '40 小时',
     '继续处理',
-    '四分之一到二分之一',
+    '跨模块按功能归堆',
+    '不按提交数凑条数',
+    '正确的废话',
     '绝不编造数字',
     'M 条不同改动',
     '未标模块的改动',
   ]) {
     assert.ok(tpl.content.includes(required), `研发四组周报模板缺少关键要求：${required}`);
   }
+
+  // 不再强制按提交数的「四分之一到二分之一」硬拆条目，也不再忽略「体量小」标注
+  assert.doesNotMatch(tpl.content, /四分之一到二分之一/);
+  assert.doesNotMatch(tpl.content, /「体量小」标注\*\*本模板一律忽略/);
 
   // 输出示例不再包含本周复盘/待补充栏目
   assert.doesNotMatch(tpl.content, /\*\*本周复盘：\*\*/);
