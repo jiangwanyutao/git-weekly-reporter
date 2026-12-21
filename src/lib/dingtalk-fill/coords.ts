@@ -60,3 +60,27 @@ export function imagePointToScreen(
   const screen = windowLocalToScreen(local, capture);
   return { ...local, ...screen };
 }
+
+// 归一化坐标（0..999，兼容 0..1 浮点）-> 窗口内物理像素坐标（对标 DeftHand normalized 坐标空间）
+export function normalizedPointToWindowLocal(
+  point: { x: number; y: number },
+  windowSize: { windowWidth: number; windowHeight: number },
+): WindowLocalPoint {
+  const { windowWidth, windowHeight } = windowSize;
+  if (windowWidth <= 0 || windowHeight <= 0) {
+    throw new Error('窗口尺寸无效，无法换算归一化坐标');
+  }
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    throw new Error('归一化坐标不是有效数值');
+  }
+  // 容错：若模型返回 [0,1] 浮点归一化坐标，自动映射到 0..999
+  const isUnit = point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1 && (point.x < 1 || point.y < 1);
+  const nx = isUnit ? point.x * 999 : point.x;
+  const ny = isUnit ? point.y * 999 : point.y;
+  if (nx < 0 || ny < 0 || nx > 1000 || ny > 1000) {
+    throw new Error(`归一化坐标 (${point.x}, ${point.y}) 超出有效范围 (0..999)`);
+  }
+  const localX = Math.max(0, Math.min(windowWidth - 1, Math.round((nx / 999) * (windowWidth - 1))));
+  const localY = Math.max(0, Math.min(windowHeight - 1, Math.round((ny / 999) * (windowHeight - 1))));
+  return { localX, localY };
+}

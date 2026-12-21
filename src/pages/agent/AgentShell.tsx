@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PanelRightIcon } from '@animateicons/react/lucide';
+import { FileTextIcon, PanelRightIcon } from '@animateicons/react/lucide';
 import { toast } from '@yusufceng1z/ding-react';
 import dayjs from 'dayjs';
 import { estimateConversationContext, findConversationReportIds } from '@/lib/agent/conversations';
@@ -69,10 +69,8 @@ export function AgentShell() {
     () => typeof window !== 'undefined' && window.innerWidth < 1120,
   );
   const [sideDrawerOpen, setSideDrawerOpen] = useState(false);
-  // 窄窗口（< 1160px）右侧面板默认收起，点击按钮以可关闭浮层展开
-  const [panelOpen, setPanelOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 1160,
-  );
+  // 右侧面板默认收起，保持主对话区宽敞聚焦；生成新周报或点击「查看周报 / 右侧面板」时按需展开
+  const [panelOpen, setPanelOpen] = useState(false);
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>('report');
   const [historyReportId, setHistoryReportId] = useState<string | null>(null);
   const [pendingDeleteConv, setPendingDeleteConv] = useState<AgentConversation | null>(null);
@@ -80,6 +78,7 @@ export function AgentShell() {
   const [pendingDingTalkConfirm, setPendingDingTalkConfirm] = useState<{
     reportId: string;
     rangeLabel: string;
+    itemCount?: number;
     resolve: (confirmed: boolean) => void;
   } | null>(null);
   const [dockDraft, setDockDraft] = useState('');
@@ -122,7 +121,7 @@ export function AgentShell() {
     const onPanelChange = () => {
       const narrow = mqPanel.matches;
       setIsNarrowPanel(narrow);
-      setPanelOpen(!narrow);
+      if (narrow) setPanelOpen(false);
     };
     const onSideChange = () => {
       const narrow = mqSide.matches;
@@ -579,8 +578,8 @@ export function AgentShell() {
           {/* 对话台 */}
           {activeView === 'chat' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex h-[46px] min-w-0 shrink-0 items-center gap-2 border-b border-[var(--ag-hair)] pl-[18px] pr-2.5">
-                <h1 title={chatHeaderTitle} className="m-0 min-w-0 truncate text-[13px] font-semibold text-[var(--ag-ink)]">
+              <div className="flex h-[48px] min-w-0 shrink-0 items-center gap-2.5 border-b border-[var(--ag-hair)] bg-[var(--ag-surface)]/90 pl-[18px] pr-3 backdrop-blur-sm">
+                <h1 title={chatHeaderTitle} className="m-0 min-w-0 truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--ag-ink)]">
                   {chatHeaderTitle}
                 </h1>
                 {!showingHome && activeConversation && (
@@ -588,13 +587,13 @@ export function AgentShell() {
                     data-agent-status-pill
                     title={chatStatusLabel}
                     className={cn(
-                      'inline-flex h-[22px] max-w-[200px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-[7px] pr-[9px] text-[11px] font-semibold max-[1039px]:max-w-[156px]',
+                      'inline-flex h-[22px] max-w-[210px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-[8px] pr-[10px] text-[11px] font-semibold max-[1039px]:max-w-[156px]',
                       statusPillClass,
                     )}
                   >
                     <span
                       className={cn(
-                        'h-[7px] w-[7px] shrink-0 rounded-full',
+                        'h-[6.5px] w-[6.5px] shrink-0 rounded-full',
                         activeConversation.status === 'working' && 'bg-[var(--ag-canopy)] ag-breathe',
                         activeConversation.status === 'waiting' && 'bg-[var(--ag-hold)]',
                         activeConversation.status === 'error' && 'bg-[var(--ag-cutaway)]',
@@ -608,13 +607,26 @@ export function AgentShell() {
                   </span>
                 )}
                 <span className="flex-1" />
+                {!showingHome && activeConversation && !panelOpen && activeReport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPanelOpen(true);
+                      setRightPanelTab('report');
+                    }}
+                    className="inline-flex h-[28px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-2.5 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:border-[var(--ag-hair-strong)] hover:bg-[var(--ag-wash)]"
+                  >
+                    <FileTextIcon size={13} className="text-[var(--ag-accent-text)]" />
+                    <span>查看周报</span>
+                  </button>
+                )}
                 {activeConversation && (
                   <button
                     type="button"
                     data-toggle-home-btn
                     title="切换空白首页与对话"
                     onClick={() => setShowingHome((v) => !v)}
-                    className="inline-flex h-[26px] shrink-0 items-center whitespace-nowrap rounded-[6px] px-2 text-xs text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+                    className="inline-flex h-[28px] shrink-0 items-center whitespace-nowrap rounded-[7px] px-2.5 text-xs text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
                   >
                     {showingHome ? '回到对话' : '空白首页'}
                   </button>
@@ -627,9 +639,17 @@ export function AgentShell() {
                     title={panelOpen ? '收起右侧面板' : '展开右侧面板'}
                     aria-expanded={panelOpen}
                     onClick={() => setPanelOpen((v) => !v)}
-                    className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[7px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+                    className={cn(
+                      'relative grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] transition-colors',
+                      panelOpen
+                        ? 'bg-[var(--ag-wash)] text-[var(--ag-ink)]'
+                        : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]',
+                    )}
                   >
                     <PanelRightIcon size={15} />
+                    {!panelOpen && activeReport && (
+                      <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--ag-canopy)]" />
+                    )}
                   </button>
                 )}
               </div>
@@ -695,7 +715,7 @@ export function AgentShell() {
                       }))
                     }
                     onSend={handleSendInChat}
-                    onStop={executor.stopCurrentExecution}
+                    onStop={() => executor.stopCurrentExecution(activeConversation.id)}
                   />
                 </>
               )}
@@ -763,8 +783,9 @@ export function AgentShell() {
             </p>
             <p className="mb-4 text-xs text-[var(--ag-ink3)]">
               周报周期：{pendingDingTalkConfirm.rangeLabel}
-              {visionProvider ? ` · 看图模型：${visionProvider.name} (${visionProvider.model})` : ''}
-              ；执行过程中随时可点击底部停止按钮中断。
+              {pendingDingTalkConfirm.itemCount ? `（共 ${pendingDingTalkConfirm.itemCount} 条）` : ''}
+              {visionProvider ? ` · 兜底模型：${visionProvider.name} (${visionProvider.model})` : ''}
+              ；默认由本地 UIA + 离线 OCR 极速填表，过程中随时可点击底部停止按钮中断。
             </p>
             <div className="flex justify-end gap-2">
               <button

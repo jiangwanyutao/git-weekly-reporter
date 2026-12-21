@@ -150,8 +150,8 @@ export function ModelsTab({
             <EyeIcon size={15} />
           </span>
           <div className="min-w-0">
-            <div className="font-semibold leading-tight">看图模型</div>
-            <div className="text-[11.5px] text-[var(--sp-ink-3)]">自动填钉钉周报定位界面使用</div>
+            <div className="font-semibold leading-tight">桌面自动化 / 看图模型</div>
+            <div className="text-[11.5px] text-[var(--sp-ink-3)]">自动填钉钉周报使用（默认优先 UIA + 本地 OCR，纯文本模型也可用，多模态模型支持红框看图兜底）</div>
           </div>
         </div>
         <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">

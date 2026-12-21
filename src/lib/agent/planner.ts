@@ -638,6 +638,14 @@ export interface PlannerCurrentReportSummary {
   outline: string;
 }
 
+export interface PlannerSavedReportSummary {
+  id: string;
+  templateName: string;
+  dateStart: string;
+  dateEnd: string;
+  itemCount: number;
+}
+
 export interface PlannerContext {
   userInput: string;
   todayIso: string;
@@ -649,10 +657,25 @@ export interface PlannerContext {
   enabledProjects: Project[];
   hasCurrentReport: boolean;
   currentReport?: PlannerCurrentReportSummary;
+  savedWeeklyReports?: PlannerSavedReportSummary[];
   recentMessages?: AgentMessage[];
   reportsById?: Map<string, Report>;
   existingCommits?: CommitLog[];
   attachmentNames?: string[];
+}
+
+function formatWeekReferenceHint(todayIso: string): string {
+  if (!isValidIsoDate(todayIso)) return '';
+  const [y, m, d] = todayIso.trim().split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dow = dt.getUTCDay();
+  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  const offsetToMon = dow === 0 ? -6 : 1 - dow;
+  const fmt = (deltaDays: number) => {
+    const t = new Date(Date.UTC(y, m - 1, d + deltaDays));
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+  };
+  return `（${weekdays[dow]}；本周工作日：${fmt(offsetToMon)} 至 ${fmt(offsetToMon + 4)}；上周工作日：${fmt(offsetToMon - 7)} 至 ${fmt(offsetToMon - 3)}）`;
 }
 
 export function buildPlannerPrompt(ctx: PlannerContext): string {
@@ -685,6 +708,13 @@ export function buildPlannerPrompt(ctx: PlannerContext): string {
       ? '是'
       : '否';
 
+  const savedReportsLine =
+    ctx.savedWeeklyReports && ctx.savedWeeklyReports.length > 0
+      ? ctx.savedWeeklyReports
+          .map((r) => `${r.dateStart}至${r.dateEnd}（ID: ${r.id}，${r.templateName}，${r.itemCount}条）`)
+          .join('；')
+      : '无';
+
   const historyText = formatConversationHistory(ctx.recentMessages, ctx.reportsById);
   const historySection = historyText
     ? `\n最近对话记录（按时间顺序，最多 6 轮）：\n${historyText}\n`
@@ -706,7 +736,8 @@ export function buildPlannerPrompt(ctx: PlannerContext): string {
 6. { "action": "sync_notion", "title": "中文步骤名" }
    - 将当前周报同步到 Notion。
 7. { "action": "fill_dingtalk", "title": "中文步骤名", "report_id": "可选周报ID" }
-   - 自动清除草稿得到空模板并将当前周报（或指定周报）填入钉钉桌面端「研发四组周报」草稿，绝不点击提交。当用户说「把这份周报填到钉钉」「填到钉钉」「帮我填钉钉周报」时使用；如果当前对话已有周报则直接安排 fill_dingtalk。
+   - 自动清除旧草稿得到空模板并将当前周报（或指定周报）填入钉钉桌面端「研发四组周报」草稿，绝不点击提交。
+   - 当用户说「把这份周报填到钉钉」「填写本周的周报」「清除上周的钉钉周报，填写本周的周报」（未明确要求重新读取 Git 生成新周报）时：若当前对话已有目标周期周报则直接安排 fill_dingtalk；若当前对话没有，但「本地已保存的近期周报」里已有目标周期（如本周工作日）的周报，直接安排 fill_dingtalk 并传入该周报的 report_id（不要重复跑 fetch_commits + generate_report）。只有本地还没有该周期周报、或用户明确说「重新生成并填到钉钉」时才先 fetch_commits + generate_report。
 8. { "action": "answer", "title": "中文步骤名", "text": "自然简短的中文回复", "suggestions": ["简短建议1", "简短建议2"] }
    - 以「AI 周报助手」身份简短、自然地回复用户。不要自称规划器，不要主动报出当前周期、作者、项目数量或模板 ID 等内部参数（除非用户明确问起）。
    - 向用户提及模板时只能使用中文名，不要露出英文模板 ID。
@@ -717,13 +748,14 @@ export function buildPlannerPrompt(ctx: PlannerContext): string {
    - 仅当结合历史对话后仍存在明显歧义无法直接执行时使用；选项中提及模板时只写中文名。
 
 当前参考信息（供规划内部参考，用户没问时不要在回复里主动报出）：
-- 今天日期：${ctx.todayIso}
+- 今天日期：${ctx.todayIso}${formatWeekReferenceHint(ctx.todayIso)}
 - 默认周期：${ctx.defaultSince} 至 ${ctx.defaultUntil}
 - 默认作者筛选：${ctx.authorName || '全部作者'}
 - 默认模板：${defaultTemplateDisplay}
 - 可用模板列表（给用户看时只用中文名，传 template_id 时用括号内 ID）：${tplList}
 - 已启用项目（${ctx.enabledProjects.length} 个）：${projList || '无'}
 - 当前对话周报：${currentReportLine}
+- 本地已保存的近期周报：${savedReportsLine}
 - 附带文件：${ctx.attachmentNames?.length ? ctx.attachmentNames.join('、') : '无'}
 - ${commitsOverview}${historySection}
 返回格式（严格 JSON 对象）：
@@ -778,15 +810,31 @@ export async function requestAgentPlan(
       baseBody.response_format = { type: 'json_object' };
     }
     const body = applyCustomBody(provider, baseBody);
-    const response = await requestModel(
-      endpoint,
-      provider.apiKey,
-      body,
-      signal,
-      buildProviderHeaders(provider, crypto.randomUUID()),
-      'POST',
-      proxy,
-    );
+    const timeoutCtrl = new AbortController();
+    const onParentAbort = () => timeoutCtrl.abort(signal?.reason);
+    if (signal?.aborted) {
+      timeoutCtrl.abort(signal.reason);
+    } else {
+      signal?.addEventListener('abort', onParentAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timeoutCtrl.abort(new Error('规划请求超时（超过 60 秒未返回），请检查模型响应速度或网络后重试'));
+    }, 60_000);
+    let response: Response;
+    try {
+      response = await requestModel(
+        endpoint,
+        provider.apiKey,
+        body,
+        timeoutCtrl.signal,
+        buildProviderHeaders(provider, crypto.randomUUID()),
+        'POST',
+        proxy,
+      );
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onParentAbort);
+    }
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
       throw new Error(

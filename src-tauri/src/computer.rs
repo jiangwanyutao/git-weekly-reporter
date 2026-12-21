@@ -138,7 +138,7 @@ fn spawn_helper() -> Result<HelperProcess, String> {
     let mut cmd = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let script_path = materialize_script("ai-weekly-reporter-computer-v6.ps1", WINDOWS_SCRIPT)?;
+        let script_path = materialize_script("ai-weekly-reporter-computer-v16.ps1", WINDOWS_SCRIPT)?;
         let mut c = Command::new("powershell.exe");
         c.args([
             "-NoProfile",
@@ -156,7 +156,7 @@ fn spawn_helper() -> Result<HelperProcess, String> {
 
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let script_path = materialize_script("ai-weekly-reporter-computer-v3.swift", MACOS_SCRIPT)?;
+        let script_path = materialize_script("ai-weekly-reporter-computer-v6.swift", MACOS_SCRIPT)?;
         let mut c = Command::new("swift");
         c.args([&script_path.to_string_lossy(), "-Serve"]);
         c
@@ -356,6 +356,45 @@ pub async fn computer_capture_window(
     })
     .await
     .map_err(|e| format!("窗口截图任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn computer_observe_window(
+    window_id: i64,
+    include_uia: Option<bool>,
+    include_ocr: Option<bool>,
+    include_screenshot: Option<bool>,
+    annotate: Option<bool>,
+    max_nodes: Option<u32>,
+    max_edge: Option<u32>,
+    jpeg_quality: Option<u32>,
+    bring_to_front: Option<bool>,
+    query: Option<String>,
+    state: tauri::State<'_, ComputerState>,
+) -> Result<Value, String> {
+    let helper = state.helper.clone();
+    let req_id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = ComputerState {
+            helper,
+            next_id: AtomicU64::new(req_id.saturating_sub(1)),
+        };
+        st.send_op(json!({
+            "op": "observe_window",
+            "windowId": window_id,
+            "includeUia": include_uia.unwrap_or(true),
+            "includeOcr": include_ocr.unwrap_or(true),
+            "includeScreenshot": include_screenshot.unwrap_or(false),
+            "annotate": annotate.unwrap_or(true),
+            "maxNodes": max_nodes.unwrap_or(150),
+            "maxEdge": max_edge.unwrap_or(1280),
+            "jpegQuality": jpeg_quality.unwrap_or(72),
+            "bringToFront": bring_to_front.unwrap_or(false),
+            "query": query,
+        }))
+    })
+    .await
+    .map_err(|e| format!("融合观察窗口任务失败: {e}"))?
 }
 
 #[tauri::command]
@@ -730,6 +769,52 @@ pub async fn computer_batch_fill_rows(
     })
     .await
     .map_err(|e| format!("批量填写表格行任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn computer_update_hud(
+    window_id: i64,
+    text: String,
+    tone: Option<String>,
+    marker_local_x: Option<f64>,
+    marker_local_y: Option<f64>,
+    state: tauri::State<'_, ComputerState>,
+) -> Result<Value, String> {
+    let helper = state.helper.clone();
+    let req_id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = ComputerState {
+            helper,
+            next_id: AtomicU64::new(req_id.saturating_sub(1)),
+        };
+        st.send_op(json!({
+            "op": "hud_update",
+            "windowId": window_id,
+            "text": text,
+            "tone": tone.unwrap_or_else(|| "normal".to_string()),
+            "markerLocalX": marker_local_x,
+            "markerLocalY": marker_local_y,
+        }))
+    })
+    .await
+    .map_err(|e| format!("更新悬浮提示层失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn computer_hide_hud(
+    state: tauri::State<'_, ComputerState>,
+) -> Result<Value, String> {
+    let helper = state.helper.clone();
+    let req_id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = ComputerState {
+            helper,
+            next_id: AtomicU64::new(req_id.saturating_sub(1)),
+        };
+        st.send_op(json!({ "op": "hud_hide" }))
+    })
+    .await
+    .map_err(|e| format!("隐藏悬浮提示层失败: {e}"))?
 }
 
 #[tauri::command]

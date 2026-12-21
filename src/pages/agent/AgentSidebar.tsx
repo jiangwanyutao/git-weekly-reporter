@@ -207,10 +207,10 @@ export function AgentSidebar({
                         aria-current={selected ? 'page' : undefined}
                         onClick={() => onSelectConversation(conv.id)}
                         className={cn(
-                          'flex h-8 w-full min-w-0 items-center gap-2.5 rounded-[8px] pl-2.5 pr-8 text-left text-[13px] transition-colors',
+                          'flex h-[34px] w-full min-w-0 items-center gap-2.5 rounded-[9px] pl-2.5 pr-8 text-left text-[13px] transition-all',
                           selected
-                            ? 'bg-[var(--ag-wash)] font-semibold text-[var(--ag-ink)]'
-                            : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)]',
+                            ? 'bg-[var(--ag-surface)] font-semibold text-[var(--ag-ink)] shadow-[0_1px_2px_rgba(21,23,28,.06)] ring-1 ring-[var(--ag-hair)]'
+                            : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]',
                         )}
                       >
                         <span

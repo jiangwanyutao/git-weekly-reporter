@@ -183,10 +183,10 @@ export function buildPageNavPrompt(capture: Pick<WindowCaptureResult, 'imageWidt
 3. rd4Template：顶部或模板选择区里的「研发四组周报」模板按钮（如果中央白色纸张上已有大标题「研发四组周报」和「* 工作内容情况」，说明已在表单内，无需再选模板）
 4. clearDraftBtn：表单白纸右侧竖排白色悬浮工具条里**从上往下第 2 个（正中间、橡皮擦图标、上方是「工作回顾」、下方是「模板二维码」）且明确写着「清除草稿」**的按钮坐标（务必瞄准第 2 个**橡皮擦图标正中央**，不要偏下点到按钮底缘或第 3 个「模板二维码」；如果中间第 2 个按钮写的是「导入上篇」，必须填 {"found": false}）
 
-pageState 判断规则：
-- 中央有白色表单纸张、大标题「研发四组周报」或「* 工作内容情况」：pageState 必须是 "weekly_form"
-- 否则若左上列表栏有宽蓝色「+ 写日志」按钮：pageState 必须是 "log_home"
-- 否则若画面为日志模板卡片列表：pageState 是 "template_list"
+pageState 判断规则（严禁把只读日志列表预览页误判成 weekly_form！）：
+- 若左上角有宽蓝色「+ 写日志」按钮，或能看到「我收到的」「我发出的」「只看未读」「全部已读」「评论…的日志」：即使右侧预览了历史「xxx的研发四组周报 / 工作内容情况 / 项目耗时」，这也是只读列表页，pageState **必须是 "log_home"**！
+- 仅当画面上**没有**左上角「+ 写日志」列表栏，且中央是可编辑表单（有「切换模板」「删除」「添加」「请输入」「清除草稿 / 导入上篇」等编辑控件）时：pageState 才是 "weekly_form"
+- 否则若画面为日志模板选择卡片列表：pageState 是 "template_list"
 - 否则：pageState 是 "other"
 
 只输出严格 JSON（所有坐标必须按截图真实像素测量；不可见填 {"found": false}）：

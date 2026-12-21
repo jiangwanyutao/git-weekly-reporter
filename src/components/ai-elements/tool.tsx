@@ -209,6 +209,17 @@ function formatJsonPretty(raw: string): string {
   }
 }
 
+const FRIENDLY_TOOL_LABELS: Record<string, string> = {
+  fill_dingtalk: "钉钉填表",
+  query_reports: "查询周报",
+  generate_report: "生成周报",
+  rewrite_report: "改写周报",
+  summarize_period: "阶段总结",
+  read_weekly_reports: "读取周报",
+  sync_notion: "同步 Notion",
+  "git log": "读取提交",
+};
+
 export function AgentToolTrace({
   name,
   title,
@@ -227,7 +238,7 @@ export function AgentToolTrace({
     terminalOutput || paramsJson || resultJson || thumbnailDataUrl || (subSteps && subSteps.length > 0),
   );
   const isRunning = status === "running";
-  const verb = isRunning ? "正在运行" : status === "failed" ? "运行失败" : "已运行";
+  const friendlyName = FRIENDLY_TOOL_LABELS[name] ?? name;
 
   return (
     <div
@@ -258,12 +269,13 @@ export function AgentToolTrace({
           )}
         </span>
 
-        {/* 标题（运行中带 ag-shimmer 流光扫过效果） */}
-        <span className="min-w-0 flex-1 truncate">
+        {/* 标题（友好中文工具徽标 + 步骤说明，运行中带 ag-shimmer 流光扫过效果） */}
+        <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
           {customLabel ? (
             <span
               data-shimmer-label={isRunning ? "" : undefined}
               className={cn(
+                "truncate",
                 isRunning
                   ? "ag-shimmer font-medium"
                   : status === "failed"
@@ -273,24 +285,36 @@ export function AgentToolTrace({
             >
               {customLabel}
             </span>
-          ) : isRunning ? (
-            <span data-shimmer-label className="ag-shimmer font-medium">
-              {verb} {name}
-              {title ? ` · ${title}` : ""}
-            </span>
           ) : (
-            <span className={status === "failed" ? "text-[var(--ag-cutaway-text)]" : undefined}>
-              {verb}{" "}
-              <b
+            <>
+              <span
                 className={cn(
-                  "font-semibold",
-                  status === "failed" ? "text-[var(--ag-cutaway-text)]" : "text-[var(--ag-ink)]",
+                  "inline-flex h-[19px] shrink-0 items-center rounded-[5px] border px-1.5 text-[11px] font-semibold",
+                  status === "failed"
+                    ? "border-[rgba(227,54,90,.25)] bg-[rgba(227,54,90,.07)] text-[var(--ag-cutaway-text)]"
+                    : isRunning
+                      ? "border-[rgba(255,98,51,.28)] bg-[var(--ag-card-on)] text-[var(--ag-accent-text)]"
+                      : "border-[var(--ag-hair)] bg-[var(--ag-surface)] text-[var(--ag-ink2)]",
                 )}
               >
-                {name}
-              </b>
-              {title ? ` · ${title}` : ""}
-            </span>
+                {friendlyName}
+              </span>
+              {title && (
+                <span
+                  data-shimmer-label={isRunning ? "" : undefined}
+                  className={cn(
+                    "truncate",
+                    isRunning
+                      ? "ag-shimmer font-medium"
+                      : status === "failed"
+                        ? "font-medium text-[var(--ag-cutaway-text)]"
+                        : "text-[var(--ag-ink)]",
+                  )}
+                >
+                  {title}
+                </span>
+              )}
+            </>
           )}
         </span>
 

@@ -7,6 +7,8 @@ import {
 } from '../computer.ts';
 import { callVisionModel } from '../glm.ts';
 import type { AppSettings } from '../../types/index.ts';
+import { runDingTalkAgentLoop, type AgentTurnCallFn } from './agent-loop.ts';
+import { FallbackToAgentError, runDingTalkOcrFastFill } from './ocr-fast-runner.ts';
 import type { WindowLocalPoint } from './coords.ts';
 import { parseDingTalkWeeklyReport, splitProjectHoursPair, type ParsedDingTalkReport } from './parser.ts';
 import { assertClickTargetAllowed } from './safety.ts';
@@ -87,6 +89,14 @@ export interface RunDingTalkFillOptions {
   signal?: AbortSignal;
   onProgress?: (steps: FillStepProgress[]) => void;
   desktop?: DesktopAutomationClient;
+  /** 新版 DeftHand 风格多轮 Tool-Calling Agent 回调（默认使用 callAgentTurn） */
+  agentTurnCall?: AgentTurnCallFn;
+  /** 执行引擎模式：默认 'auto'（优先本地 UIA+OCR 零模型极速引擎，未知界面自动切 DeftHand 风格 AI Agent） */
+  mode?: 'auto' | 'ocr_fast' | 'agent' | 'legacy';
+  maxRounds?: number;
+  actionSettleMs?: number;
+  visionAvailable?: boolean;
+  /** 旧版看图坐标定位回调（仅兼容旧单测/降级场景） */
   visionCall?: VisionCallFn;
   pollIntervalMs?: number;
   changeTimeoutMs?: number;
@@ -358,6 +368,59 @@ function createInitialSteps(): FillStepProgress[] {
 }
 
 export async function runDingTalkFill(options: RunDingTalkFillOptions): Promise<DingTalkFillResult> {
+  // 1) 兼容旧版单测/显式 legacy
+  const useLegacy =
+    options.mode === 'legacy' ||
+    (Boolean(options.visionCall) && !options.agentTurnCall && options.mode !== 'agent' && options.mode !== 'ocr_fast');
+  if (useLegacy) {
+    return runDingTalkFillLegacy(options);
+  }
+
+  // 2) 显式指定 agent 或注入了 agentTurnCall 钩子时直接走 DeftHand 风格多轮 Tool-Calling Agent Loop
+  if (options.mode === 'agent' || (Boolean(options.agentTurnCall) && options.mode !== 'ocr_fast')) {
+    return runDingTalkAgentLoop({
+      reportContent: options.reportContent,
+      settings: options.settings,
+      signal: options.signal,
+      onProgress: options.onProgress,
+      desktop: options.desktop,
+      agentTurnCall: options.agentTurnCall,
+      maxRounds: options.maxRounds,
+      actionSettleMs: options.actionSettleMs,
+      visionAvailable: options.visionAvailable,
+    });
+  }
+
+  // 3) 默认 'auto'：先走本地 UIA + 1.5x 离线 OCR 确定性极速引擎（0 模型调用，~10-20s）；
+  // 若系统无 OCR 或遇到未知弹窗/非标准模板，自动无缝移交 DeftHand 风格 AI Agent Loop 接管。
+  const desktop = options.desktop ?? desktopClient;
+  try {
+    return await runDingTalkOcrFastFill({
+      reportContent: options.reportContent,
+      settings: options.settings,
+      signal: options.signal,
+      onProgress: options.onProgress,
+      desktop,
+    });
+  } catch (err) {
+    if (err instanceof FallbackToAgentError && options.mode !== 'ocr_fast') {
+      return runDingTalkAgentLoop({
+        reportContent: options.reportContent,
+        settings: options.settings,
+        signal: options.signal,
+        onProgress: options.onProgress,
+        desktop,
+        agentTurnCall: options.agentTurnCall,
+        maxRounds: options.maxRounds,
+        actionSettleMs: options.actionSettleMs,
+        visionAvailable: options.visionAvailable,
+      });
+    }
+    throw err;
+  }
+}
+
+async function runDingTalkFillLegacy(options: RunDingTalkFillOptions): Promise<DingTalkFillResult> {
   const desktop = options.desktop ?? desktopClient;
   const pollIntervalMs = options.pollIntervalMs ?? 200;
   const changeTimeoutMs = options.changeTimeoutMs ?? 3500;

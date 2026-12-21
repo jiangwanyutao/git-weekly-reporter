@@ -2,7 +2,19 @@ import { requestModel } from './model-http.ts';
 import { activeProxy } from './proxy.ts';
 import type { AppSettings, ModelProvider } from '@/types';
 import { validateProvider, buildProviderHeaders, applyCustomBody } from './provider-config.ts';
-import { buildEndpoint, buildRequestBody, readResponseText, parseStreamEvent, readSseEvents, checkFinish } from './provider-protocol.ts';
+import {
+  buildEndpoint,
+  buildRequestBody,
+  buildAgentRequestBody,
+  readResponseText,
+  parseAgentResponse,
+  parseStreamEvent,
+  readSseEvents,
+  checkFinish,
+  type AgentChatMessage,
+  type AgentToolDefinition,
+  type ParsedAgentResponse,
+} from './provider-protocol.ts';
 
 // 从设置中取出当前生效的提供商（找不到则回退到第一个）
 export function getActiveProvider(settings: AppSettings): ModelProvider | undefined {
@@ -495,4 +507,56 @@ export async function callVisionModel(
   }
   const text = readResponseText(provider.protocol, await response.json()).trim();
   return { text, providerName: provider.name, model: provider.model };
+}
+
+// 多轮 Tool-Calling 桌面 Agent 调用（支持全部 6 种协议，原生工具调用 + JSON 正文容错兜底，可选附带 SoM 图片）
+export async function callAgentTurn(
+  settings: AppSettings,
+  messages: AgentChatMessage[],
+  tools: AgentToolDefinition[],
+  options?: {
+    provider?: ModelProvider;
+    maxTokens?: number;
+    temperature?: number;
+    disableThinking?: boolean;
+    signal?: AbortSignal;
+    sessionId?: string;
+  },
+): Promise<ParsedAgentResponse & { providerName: string; model: string }> {
+  const provider = options?.provider ?? getVisionProvider(settings) ?? getActiveProvider(settings);
+  if (!provider) {
+    throw new Error('未配置模型提供商，请先在设置页添加');
+  }
+  validateProvider(provider);
+  const sessionId = options?.sessionId ?? crypto.randomUUID();
+  const autoDisableThinking =
+    provider.disableThinking ||
+    provider.protocol === 'glm' ||
+    (provider.protocol === 'openai' && /deepseek/i.test(provider.model));
+  const disableThinking = options?.disableThinking ?? autoDisableThinking;
+  const endpoint = buildEndpoint(provider, false);
+  const baseBody = buildAgentRequestBody(provider.protocol, provider.model, messages, tools, {
+    maxTokens: options?.maxTokens ?? 2048,
+    temperature: options?.temperature ?? 0.1,
+    disableThinking,
+  });
+  const response = await requestModel(
+    endpoint,
+    provider.apiKey,
+    applyCustomBody(provider, baseBody),
+    options?.signal,
+    buildProviderHeaders(provider, sessionId),
+    'POST',
+    activeProxy(settings),
+  );
+  if (!response.ok) {
+    throw await buildProviderError(response, provider.name, endpoint);
+  }
+  const allowedNames = new Set(tools.map((t) => t.name));
+  const parsed = parseAgentResponse(provider.protocol, await response.json(), allowedNames);
+  return {
+    ...parsed,
+    providerName: provider.name,
+    model: provider.model,
+  };
 }

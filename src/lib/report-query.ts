@@ -48,6 +48,13 @@ export interface QueryReportsParams {
   since?: unknown;
   until?: unknown;
   limit?: unknown;
+  includeSummaries?: boolean;
+}
+
+function diffIsoDays(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000);
 }
 
 export interface QueryReportsResult {
@@ -101,8 +108,16 @@ export function queryReports(
     limit = Math.min(params.limit, MAX_REPORT_QUERY_LIMIT);
   }
 
+  // 查询单日或短周期（<=20 天，如单周/近两周周报）时，默认过滤掉横跨整月/整年的月度与年度总结，避免挤占周报槽位
+  const excludePeriodSummaries =
+    Boolean(queryStart && queryEnd && diffIsoDays(queryStart, queryEnd) <= 20) &&
+    !params.includeSummaries;
+
   const reports = Array.isArray(rawReports) ? rawReports : [];
   const matched = reports.filter((report) => {
+    if (excludePeriodSummaries && (report.kind === 'monthly' || report.kind === 'yearly')) {
+      return false;
+    }
     if (!queryStart && !queryEnd) return true;
     const rStart = normalizeReportDate(report.dateRange?.start);
     const rEnd = normalizeReportDate(report.dateRange?.end);

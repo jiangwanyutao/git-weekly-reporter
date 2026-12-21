@@ -976,6 +976,7 @@ pub fn run() {
             computer::computer_list_windows,
             computer::computer_find_dingtalk,
             computer::computer_capture_window,
+            computer::computer_observe_window,
             computer::computer_get_uia_tree,
             computer::computer_click_element,
             computer::computer_click_point,
@@ -987,6 +988,8 @@ pub fn run() {
             computer::computer_batch_click,
             computer::computer_batch_click_points,
             computer::computer_batch_fill_rows,
+            computer::computer_update_hud,
+            computer::computer_hide_hud,
             computer::computer_warmup,
             computer::computer_reset_session
         ])

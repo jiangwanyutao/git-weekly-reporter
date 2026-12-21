@@ -26,6 +26,7 @@ import ApplicationServices
 import CommonCrypto
 import CoreGraphics
 import Foundation
+import Vision
 
 // 仅在 macOS 下编译运行；与 Windows 版 computer_windows.ps1 保持完全相同的 NDJSON -Serve 协议。
 
@@ -298,6 +299,362 @@ func axString(_ element: AXUIElement, _ attr: String) -> String {
     return ""
 }
 
+func axRect(_ element: AXUIElement) -> CGRect? {
+    var posRef: CFTypeRef?
+    var sizeRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+          let posVal = posRef,
+          let sizeVal = sizeRef else {
+        return nil
+    }
+    var pt = CGPoint.zero
+    var sz = CGSize.zero
+    guard AXValueGetValue(posVal as! AXValue, .cgPoint, &pt),
+          AXValueGetValue(sizeVal as! AXValue, .cgSize, &sz),
+          sz.width > 0, sz.height > 0 else {
+        return nil
+    }
+    return CGRect(origin: pt, size: sz)
+}
+
+func runVisionOcr(_ cgImage: CGImage, winWidth: Int, winHeight: Int, maxElements: Int) -> [[String: Any]] {
+    var ocrItems: [[String: Any]] = []
+    let request = VNRecognizeTextRequest { req, _ in
+        guard let observations = req.results as? [VNRecognizedTextObservation] else { return }
+        for obs in observations {
+            guard let top = obs.topCandidates(1).first else { continue }
+            let text = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty { continue }
+            // Vision boundingBox 为归一化左下角原点，转换为窗口左上角像素坐标
+            let bb = obs.boundingBox
+            let left = max(0, Int(round(bb.origin.x * Double(winWidth))))
+            let right = min(winWidth, Int(round((bb.origin.x + bb.size.width) * Double(winWidth))))
+            let topY = max(0, Int(round((1.0 - bb.origin.y - bb.size.height) * Double(winHeight))))
+            let bottomY = min(winHeight, Int(round((1.0 - bb.origin.y) * Double(winHeight))))
+            if right - left < 4 || bottomY - topY < 4 { continue }
+            ocrItems.append([
+                "source": "ocr",
+                "label": text,
+                "value": "",
+                "controlType": "OcrText",
+                "clickable": true,
+                "editable": false,
+                "focused": false,
+                "isDialog": false,
+                "isEnabled": true,
+                "uiaIndex": NSNull(),
+                "states": [String](),
+                "bounds": ["left": left, "top": topY, "right": right, "bottom": bottomY],
+                "center": ["localX": (left + right) / 2, "localY": (topY + bottomY) / 2]
+            ])
+            if ocrItems.count >= maxElements { break }
+        }
+    }
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    request.recognitionLanguages = ["zh-Hans", "en-US"]
+    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+    try? handler.perform([request])
+    return ocrItems
+}
+
+func fuseObservedElements(
+    uiaItems: [[String: Any]],
+    ocrItems: [[String: Any]],
+    winWidth: Int,
+    winHeight: Int,
+    maxElements: Int
+) -> [[String: Any]] {
+    let winArea = Double(max(1, winWidth * winHeight))
+    var merged: [[String: Any]] = []
+
+    func boundsOf(_ item: [String: Any]) -> (Int, Int, Int, Int)? {
+        guard let b = item["bounds"] as? [String: Any],
+              let l = b["left"] as? Int,
+              let t = b["top"] as? Int,
+              let r = b["right"] as? Int,
+              let bt = b["bottom"] as? Int else { return nil }
+        return (l, t, r, bt)
+    }
+
+    for u in uiaItems {
+        guard let (l, t, r, bt) = boundsOf(u) else { continue }
+        let w = r - l
+        let h = bt - t
+        if w < 6 || h < 6 { continue }
+        let editable = (u["editable"] as? Bool) ?? false
+        let isDialog = (u["isDialog"] as? Bool) ?? false
+        let label = ((u["label"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let val = ((u["value"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasText = !label.isEmpty || !val.isEmpty
+        if Double(w * h) / winArea > 0.45 && !editable { continue }
+        if !hasText && !editable && !isDialog { continue }
+        merged.append(u)
+        if merged.count >= maxElements { break }
+    }
+
+    for o in ocrItems {
+        if merged.count >= maxElements { break }
+        guard let (ol, ot, or_, ob) = boundsOf(o) else { continue }
+        let oArea = Double(max(1, (or_ - ol) * (ob - ot)))
+        let oLabel = (o["label"] as? String) ?? ""
+        let ocx = (ol + or_) / 2
+        let ocy = (ot + ob) / 2
+        var covered = false
+        for ex in merged {
+            guard let (el, et, er, eb) = boundsOf(ex) else { continue }
+            let eArea = Double(max(1, (er - el) * (eb - et)))
+            let ix1 = max(ol, el)
+            let iy1 = max(ot, et)
+            let ix2 = min(or_, er)
+            let iy2 = min(ob, eb)
+            let inter = (ix2 > ix1 && iy2 > iy1) ? Double((ix2 - ix1) * (iy2 - iy1)) : 0.0
+            let minArea = min(oArea, eArea)
+            let exLabel = (ex["label"] as? String) ?? ""
+            let exSource = (ex["source"] as? String) ?? ""
+            if minArea > 0 && (inter / minArea) > 0.6 {
+                if exSource == "ocr" || eArea <= oArea * 4.0 || exLabel == oLabel {
+                    covered = true
+                    break
+                }
+            }
+            if exLabel == oLabel && abs(((el + er) / 2) - ocx) < 10 && abs(((et + eb) / 2) - ocy) < 10 {
+                covered = true
+                break
+            }
+        }
+        if !covered { merged.append(o) }
+    }
+
+    merged.sort { a, b in
+        guard let (al, at, _, _) = boundsOf(a), let (bl, bt, _, _) = boundsOf(b) else { return false }
+        let rowA = at / 18
+        let rowB = bt / 18
+        return rowA != rowB ? rowA < rowB : al < bl
+    }
+
+    return merged.enumerated().map { idx, item in
+        var copy = item
+        copy["index"] = idx + 1
+        return copy
+    }
+}
+
+func annotateAndEncodeCgImage(
+    _ cgImage: CGImage,
+    elements: [[String: Any]],
+    winWidth: Int,
+    winHeight: Int,
+    maxEdge: Int,
+    quality: Double,
+    annotate: Bool
+) throws -> [String: Any] {
+    let origW = cgImage.width
+    let origH = cgImage.height
+    let longEdge = max(origW, origH)
+    let scale = (maxEdge > 0 && longEdge > maxEdge) ? Double(maxEdge) / Double(longEdge) : 1.0
+    let outW = max(1, Int(round(Double(origW) * scale)))
+    let outH = max(1, Int(round(Double(origH) * scale)))
+
+    guard let ctx = CGContext(
+        data: nil,
+        width: outW,
+        height: outH,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        throw NSError(domain: "GwrComputer", code: 8, userInfo: [NSLocalizedDescriptionKey: "创建标注画布失败"])
+    }
+    ctx.interpolationQuality = .high
+    ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+
+    if annotate && !elements.isEmpty {
+        let sx = Double(outW) / Double(max(1, winWidth))
+        let sy = Double(outH) / Double(max(1, winHeight))
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: true)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        ctx.translateBy(x: 0, y: CGFloat(outH))
+        ctx.scaleBy(x: 1, y: -1)
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: 11),
+            .foregroundColor: NSColor.white
+        ]
+        for el in elements {
+            guard let idx = el["index"] as? Int,
+                  let b = el["bounds"] as? [String: Any],
+                  let l = b["left"] as? Int,
+                  let t = b["top"] as? Int,
+                  let r = b["right"] as? Int,
+                  let bt = b["bottom"] as? Int else { continue }
+            let rx = CGFloat(Double(l) * sx)
+            let ry = CGFloat(Double(t) * sy)
+            let rw = max(6, CGFloat(Double(r - l) * sx))
+            let rh = max(6, CGFloat(Double(bt - t) * sy))
+
+            NSColor(calibratedRed: 0.86, green: 0.15, blue: 0.15, alpha: 0.9).setStroke()
+            let boxPath = NSBezierPath(rect: NSRect(x: rx, y: ry, width: rw, height: rh))
+            boxPath.lineWidth = 2.0
+            boxPath.stroke()
+
+            let tag = NSString(string: "\(idx)")
+            let tagSize = tag.size(withAttributes: attrs)
+            let bw = max(16, tagSize.width + 6)
+            let bh = max(14, tagSize.height + 2)
+            let tx = max(0, min(CGFloat(outW) - bw, rx))
+            let ty = ry >= bh + 2 ? ry - bh : min(CGFloat(outH) - bh, ry)
+            NSColor(calibratedRed: 0.86, green: 0.15, blue: 0.15, alpha: 0.92).setFill()
+            NSBezierPath(rect: NSRect(x: tx, y: ty, width: bw, height: bh)).fill()
+            tag.draw(at: NSPoint(x: tx + 3, y: ty + 1), withAttributes: attrs)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    guard let finalImg = ctx.makeImage() else {
+        throw NSError(domain: "GwrComputer", code: 8, userInfo: [NSLocalizedDescriptionKey: "生成标注图片失败"])
+    }
+    let rep = NSBitmapImageRep(cgImage: finalImg)
+    guard let jpegData = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+        throw NSError(domain: "GwrComputer", code: 9, userInfo: [NSLocalizedDescriptionKey: "JPEG 编码失败"])
+    }
+    return [
+        "imageWidth": outW,
+        "imageHeight": outH,
+        "pixelToWindowScaleX": Double(winWidth) / Double(outW),
+        "pixelToWindowScaleY": Double(winHeight) / Double(outH),
+        "format": "jpeg",
+        "annotated": annotate,
+        "sha256": sha256Hex(jpegData),
+        "dataUrl": "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
+    ]
+}
+
+func observeWindow(op: [String: Any]) throws -> [String: Any] {
+    guard let wid = (op["windowId"] as? NSNumber)?.int64Value else {
+        throw NSError(domain: "GwrComputer", code: 6, userInfo: [NSLocalizedDescriptionKey: "缺少 windowId 参数"])
+    }
+    var win = try findWindowById(wid)
+    if (op["bringToFront"] as? Bool) == true {
+        if let app = NSRunningApplication(processIdentifier: win.pid) {
+            app.activate(options: [.activateIgnoringOtherApps])
+            Thread.sleep(forTimeInterval: 0.1)
+            win = try findWindowById(wid)
+        }
+    }
+    let includeUia = (op["includeUia"] as? Bool) ?? true
+    let includeOcr = (op["includeOcr"] as? Bool) ?? true
+    let includeScreenshot = (op["includeScreenshot"] as? Bool) ?? false
+    let annotate = (op["annotate"] as? Bool) ?? true
+    let maxNodes = max(20, (op["maxNodes"] as? Int) ?? 90)
+    let maxEdge = (op["maxEdge"] as? Int) ?? 1280
+    let quality = Double((op["jpegQuality"] as? Int) ?? 72) / 100.0
+    let query = ((op["query"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+    var uiaMapped: [[String: Any]] = []
+    if includeUia && AXIsProcessTrusted() {
+        let tree = try getUiaTree(op: ["windowId": win.windowId, "maxNodes": max(180, maxNodes * 2), "maxDepth": 14])
+        if let rawEls = tree["elements"] as? [[String: Any]] {
+            for u in rawEls {
+                guard let rect = u["rect"] as? [String: Any],
+                      let rl = rect["left"] as? Int,
+                      let rt = rect["top"] as? Int,
+                      let rw = rect["width"] as? Int,
+                      let rh = rect["height"] as? Int else { continue }
+                let cl = max(0, min(win.width - 1, rl - win.left))
+                let ct = max(0, min(win.height - 1, rt - win.top))
+                let cr = max(cl + 1, min(win.width, rl - win.left + rw))
+                let cb = max(ct + 1, min(win.height, rt - win.top + rh))
+                if cr - cl < 4 || cb - ct < 4 { continue }
+                let role = (u["controlType"] as? String) ?? ""
+                let editable = role.contains("TextField") || role.contains("TextArea") || role.contains("ComboBox")
+                let clickable = editable || role.contains("Button") || role.contains("Link") || role.contains("MenuItem") || role.contains("CheckBox") || role.contains("RadioButton") || role.contains("Tab")
+                uiaMapped.append([
+                    "source": "uia",
+                    "label": (u["name"] as? String) ?? "",
+                    "value": (u["value"] as? String) ?? "",
+                    "controlType": role,
+                    "clickable": clickable,
+                    "editable": editable,
+                    "focused": false,
+                    "isDialog": (u["isDialog"] as? Bool) ?? false,
+                    "isEnabled": (u["isEnabled"] as? Bool) ?? true,
+                    "uiaIndex": (u["index"] as? Int) ?? NSNull(),
+                    "states": [String](),
+                    "bounds": ["left": cl, "top": ct, "right": cr, "bottom": cb],
+                    "center": ["localX": (cl + cr) / 2, "localY": (ct + cb) / 2]
+                ])
+            }
+        }
+    }
+
+    var cgImage: CGImage? = nil
+    if includeOcr || includeScreenshot {
+        cgImage = CGWindowListCreateImage(
+            .null,
+            .optionIncludingWindow,
+            CGWindowID(win.windowId),
+            [.boundsIgnoreFraming, .bestResolution]
+        )
+    }
+
+    var ocrItems: [[String: Any]] = []
+    let ocrAvailable = cgImage != nil && includeOcr
+    if let img = cgImage, includeOcr {
+        ocrItems = runVisionOcr(img, winWidth: win.width, winHeight: win.height, maxElements: max(80, maxNodes))
+    }
+
+    var fused = fuseObservedElements(
+        uiaItems: uiaMapped,
+        ocrItems: ocrItems,
+        winWidth: win.width,
+        winHeight: win.height,
+        maxElements: maxNodes
+    )
+
+    if !query.isEmpty {
+        fused = fused.filter { el in
+            let hay = "\((el["label"] as? String) ?? "") \((el["value"] as? String) ?? "") \((el["controlType"] as? String) ?? "")"
+            return hay.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    var screenshotObj: Any = NSNull()
+    if includeScreenshot, let img = cgImage {
+        screenshotObj = try annotateAndEncodeCgImage(
+            img,
+            elements: fused,
+            winWidth: win.width,
+            winHeight: win.height,
+            maxEdge: maxEdge,
+            quality: quality,
+            annotate: annotate
+        )
+    }
+
+    return [
+        "ok": true,
+        "windowId": win.windowId,
+        "pid": Int(win.pid),
+        "processName": win.processName,
+        "title": win.title,
+        "windowLeft": win.left,
+        "windowTop": win.top,
+        "windowWidth": win.width,
+        "windowHeight": win.height,
+        "dpi": Int(round(72.0 * win.dpiScale)),
+        "dpiScale": win.dpiScale,
+        "ocrAvailable": ocrAvailable,
+        "uiaCount": uiaMapped.count,
+        "ocrCount": ocrItems.count,
+        "elements": fused,
+        "screenshot": screenshotObj
+    ]
+}
+
 func getUiaTree(op: [String: Any]) throws -> [String: Any] {
     try checkAccessibilityOrThrow()
     guard let wid = (op["windowId"] as? NSNumber)?.int64Value else {
@@ -331,6 +688,17 @@ func getUiaTree(op: [String: Any]) throws -> [String: Any] {
             let idx = nextIdx
             nextIdx += 1
             cache[idx] = CachedElement(element: node, name: name)
+            let rectObj: Any
+            if let r = axRect(node) {
+                rectObj = [
+                    "left": Int(round(r.origin.x)),
+                    "top": Int(round(r.origin.y)),
+                    "width": Int(round(r.size.width)),
+                    "height": Int(round(r.size.height))
+                ]
+            } else {
+                rectObj = NSNull()
+            }
             elements.append([
                 "index": idx,
                 "name": name,
@@ -341,6 +709,7 @@ func getUiaTree(op: [String: Any]) throws -> [String: Any] {
                 "isEnabled": true,
                 "isDialog": role == "AXSheet" || role == "AXDialog",
                 "windowId": win.windowId,
+                "rect": rectObj,
                 "actions": ["Invoke"]
             ])
             let indent = String(repeating: "  ", count: min(depth, 6))
@@ -446,6 +815,12 @@ func handleOperation(_ op: [String: Any]) throws -> [String: Any] {
         return ["ok": true, "window": windowToDict(try findDingTalk())]
     case "capture_window":
         return try captureWindow(op: op)
+    case "observe_window":
+        return try observeWindow(op: op)
+    case "hud_update":
+        return ["ok": true, "shown": false]
+    case "hud_hide":
+        return ["ok": true]
     case "get_uia_tree":
         return try getUiaTree(op: op)
     case "click_element":

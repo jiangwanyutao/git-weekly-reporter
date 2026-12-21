@@ -46,6 +46,98 @@ export function normalizeConversationStatusText(raw: unknown): string | undefine
   return trimmed;
 }
 
+// 将因应用重启、热重载或手动停止而中断的「进行中」对话安全收尾，避免残留僵尸计时器与无法停止状态
+export function finalizeInterruptedConversation(
+  conv: AgentConversation,
+  statusText = '已中断',
+): AgentConversation {
+  const hasStreamingMsg = conv.messages.some(
+    (m) =>
+      m.reasoning?.streaming ||
+      m.plan?.running ||
+      m.plan?.steps.some((s) => s.status === 'running') ||
+      m.tools?.some((t) => t.status === 'running') ||
+      m.chainOfThought?.steps.some((s) => s.status === 'running'),
+  );
+  if (conv.status !== 'working' && !hasStreamingMsg) {
+    return conv;
+  }
+  const messages: AgentMessage[] = conv.messages.map((m) => {
+    const needReasoningFix = Boolean(m.reasoning?.streaming);
+    const needPlanFix = Boolean(m.plan?.running || m.plan?.steps.some((s) => s.status === 'running'));
+    const needToolsFix = Boolean(m.tools?.some((t) => t.status === 'running'));
+    const needCotFix = Boolean(m.chainOfThought?.steps.some((s) => s.status === 'running'));
+    if (!needReasoningFix && !needPlanFix && !needToolsFix && !needCotFix) return m;
+    return {
+      ...m,
+      ...(needReasoningFix && m.reasoning
+        ? {
+            reasoning: {
+              ...m.reasoning,
+              streaming: false,
+              note: statusText,
+            },
+          }
+        : {}),
+      ...(needPlanFix && m.plan
+        ? {
+            plan: {
+              ...m.plan,
+              running: false,
+              steps: m.plan.steps.map((s) =>
+                s.status === 'running' ? { ...s, status: 'failed' as const } : s,
+              ),
+            },
+          }
+        : {}),
+      ...(needToolsFix && m.tools
+        ? {
+            tools: m.tools.map((t) =>
+              t.status === 'running' ? { ...t, status: 'failed' as const } : t,
+            ),
+          }
+        : {}),
+      ...(needCotFix && m.chainOfThought
+        ? {
+            chainOfThought: {
+              ...m.chainOfThought,
+              steps: m.chainOfThought.steps.map((s) =>
+                s.status === 'running' ? { ...s, status: 'failed' as const } : s,
+              ),
+            },
+          }
+        : {}),
+    };
+  });
+  return {
+    ...conv,
+    status: conv.status === 'working' ? 'done' : conv.status,
+    statusText: conv.status === 'working' ? statusText : conv.statusText,
+    messages,
+  };
+}
+
+// 剥离对话中仅用于当次会话即时预览的大体积 base64 缩略图，防止撑爆 localStorage (5MB 上限) 触发 QuotaExceededError 崩溃
+export function stripHeavyConversationPayloads(conversations: AgentConversation[]): AgentConversation[] {
+  let anyConvChanged = false;
+  const next = conversations.map((conv) => {
+    let msgChanged = false;
+    const nextMsgs = conv.messages.map((m) => {
+      const hasHeavyTools = m.tools?.some((t) => Boolean(t.thumbnailDataUrl));
+      if (!hasHeavyTools || !m.tools) return m;
+      msgChanged = true;
+      return {
+        ...m,
+        tools: m.tools.map(({ thumbnailDataUrl: _thumb, ...restTool }) => restTool),
+      };
+    });
+    if (!msgChanged) return conv;
+    anyConvChanged = true;
+    return { ...conv, messages: nextMsgs };
+  });
+  return anyConvChanged ? next : conversations;
+}
+
 // 清理历史对话中的遗留字段，确保老对话正常打开且不丢任何对话与正文
 export function migratePersistedConversations(rawConversations: unknown): AgentConversation[] {
   if (!Array.isArray(rawConversations)) return [];

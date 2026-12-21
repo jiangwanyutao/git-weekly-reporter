@@ -29,6 +29,7 @@ import {
   migratePersistedConversations,
   migratePersistedReports,
   normalizeConversationStatusText,
+  stripHeavyConversationPayloads,
 } from '../src/lib/agent/settings-validation.ts';
 import { validateMcpPort } from '../src/lib/mcp.ts';
 import { filterAgentHistoryReports } from '../src/lib/agent/history-filter.ts';
@@ -870,4 +871,71 @@ test('migratePersistedConversations: 将旧对话里的英文 statusText 统一�
 
   assert.equal(migrated[0].statusText, '完成');
   assert.equal(migrated[1].statusText, '进行中 · 读取 Git 提交');
+});
+
+test('stripHeavyConversationPayloads 与 queryReports 短周期过滤总结防溢出回归验证', () => {
+  const convs: AgentConversation[] = [
+    {
+      id: 'c-1',
+      title: '钉钉填表',
+      createdAt: 1,
+      updatedAt: 2,
+      status: 'done',
+      contextConfig: {
+        dateStart: '2026-12-14',
+        dateEnd: '2026-12-18',
+        projectIds: [],
+        templateId: 'rd4-weekly',
+        authorName: '',
+        thinkingLevel: 'off',
+      },
+      messages: [
+        {
+          id: 'm-1',
+          role: 'assistant',
+          createdAt: 2,
+          tools: [
+            {
+              id: 't-1',
+              name: 'fill_dingtalk',
+              title: '融合感知',
+              status: 'done',
+              thumbnailDataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(400_000),
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const stripped = stripHeavyConversationPayloads(convs);
+  assert.equal(stripped[0].messages[0].tools?.[0].thumbnailDataUrl, undefined);
+  assert.equal(stripped[0].messages[0].tools?.[0].title, '融合感知');
+  // 内存原对象不受影响（当前会话内仍可即时预览缩略图）
+  assert.ok(convs[0].messages[0].tools?.[0].thumbnailDataUrl?.startsWith('data:image/jpeg'));
+
+  // 短周期（按周查周报）自动过滤横跨整月/整年的月报与年报
+  const mixedReports: Report[] = [
+    { id: 'yr-1', kind: 'yearly', createdAt: 10, dateRange: { start: '2026-01-01', end: '2026-12-31' }, content: '年报', status: 'generated' },
+    { id: 'mo-1', kind: 'monthly', createdAt: 9, dateRange: { start: '2026-12-01', end: '2026-12-31' }, content: '月报', status: 'generated' },
+    { id: 'wk-1', kind: 'weekly', createdAt: 8, dateRange: { start: '2026-12-14', end: '2026-12-18' }, content: '【项目A】\n1. 本周工作', status: 'generated' },
+  ];
+  const weekRes = queryReports(mixedReports, { since: '2026-12-14', until: '2026-12-18' });
+  assert.deepEqual(weekRes.reports.map((r) => r.id), ['wk-1']);
+
+  const prompt = buildPlannerPrompt({
+    userInput: '清除上周的钉钉周报，填写本周的周报',
+    todayIso: '2026-12-20',
+    defaultSince: '2026-12-14',
+    defaultUntil: '2026-12-18',
+    authorName: '',
+    templateId: 'rd4-weekly',
+    availableTemplates: [{ id: 'rd4-weekly', name: '默认模板' }],
+    enabledProjects: [],
+    hasCurrentReport: false,
+    savedWeeklyReports: [
+      { id: 'wk-1', templateName: '逐个功能点写（最细）', dateStart: '2026-12-14', dateEnd: '2026-12-18', itemCount: 34 },
+    ],
+  });
+  assert.match(prompt, /本周工作日：2026-12-14 至 2026-12-18/);
+  assert.match(prompt, /本地已保存的近期周报：2026-12-14至2026-12-18（ID: wk-1，逐个功能点写（最细），34条）/);
 });

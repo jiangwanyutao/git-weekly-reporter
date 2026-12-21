@@ -73,6 +73,85 @@ export interface UiaTreeResult {
   treeLines: string[];
 }
 
+export interface ObservedBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ObservedCenter {
+  localX: number;
+  localY: number;
+}
+
+export interface ObservedRawElement {
+  index: number;
+  source: 'uia' | 'ocr';
+  label: string;
+  value: string;
+  controlType: string;
+  clickable: boolean;
+  editable: boolean;
+  focused: boolean;
+  isDialog: boolean;
+  isEnabled: boolean;
+  uiaIndex: number | null;
+  states: string[];
+  bounds: ObservedBounds;
+  center: ObservedCenter;
+}
+
+export interface ObservedScreenshot {
+  imageWidth: number;
+  imageHeight: number;
+  pixelToWindowScaleX: number;
+  pixelToWindowScaleY: number;
+  format: 'jpeg';
+  annotated: boolean;
+  sha256: string;
+  dataUrl: string;
+}
+
+export interface FloatingToolbarInfo {
+  cardBounds: ObservedBounds;
+  middlePoint: ObservedCenter;
+  text: string;
+  hasClearDraft: boolean;
+  hasImportPrev: boolean;
+}
+
+export interface WindowObserveResult {
+  windowId: number;
+  pid: number;
+  processName: string;
+  title: string;
+  windowLeft: number;
+  windowTop: number;
+  windowWidth: number;
+  windowHeight: number;
+  dpi: number;
+  dpiScale: number;
+  ocrAvailable: boolean;
+  uiaCount: number;
+  ocrCount: number;
+  elements: ObservedRawElement[];
+  floatingToolbar?: FloatingToolbarInfo | null;
+  screenshot: ObservedScreenshot | null;
+}
+
+export interface ObserveWindowOptions {
+  includeUia?: boolean;
+  includeOcr?: boolean;
+  includeScreenshot?: boolean;
+  annotate?: boolean;
+  maxNodes?: number;
+  maxEdge?: number;
+  jpegQuality?: number;
+  bringToFront?: boolean;
+  query?: string;
+}
+
 export interface DesktopAutomationClient {
   listWindows(processName?: string): Promise<DesktopWindowInfo[]>;
   findDingTalk(): Promise<DesktopWindowInfo>;
@@ -80,6 +159,10 @@ export interface DesktopAutomationClient {
     windowId: number,
     options?: { maxEdge?: number; jpegQuality?: number; bringToFront?: boolean },
   ): Promise<WindowCaptureResult>;
+  observeWindow?(
+    windowId: number,
+    options?: ObserveWindowOptions,
+  ): Promise<WindowObserveResult>;
   getUiaTree(
     windowId: number,
     options?: { query?: string; maxNodes?: number; maxDepth?: number; includeOwnedDialogs?: boolean },
@@ -155,6 +238,12 @@ export interface DesktopAutomationClient {
       expectedProcess?: string;
     },
   ): Promise<{ filledCount: number; elapsedMs: number }>;
+  updateHud?(
+    windowId: number,
+    text: string,
+    options?: { tone?: 'normal' | 'success' | 'error'; markerLocalX?: number; markerLocalY?: number },
+  ): Promise<void>;
+  hideHud?(): Promise<void>;
   warmup?(): Promise<void>;
   resetSession(): Promise<void>;
 }
@@ -181,6 +270,22 @@ export const desktopClient: DesktopAutomationClient = {
       maxEdge: options?.maxEdge ?? 1280,
       jpegQuality: options?.jpegQuality ?? 82,
       bringToFront: options?.bringToFront ?? false,
+    });
+  },
+
+  async observeWindow(windowId, options) {
+    assertDesktopRuntime();
+    return invoke<WindowObserveResult>('computer_observe_window', {
+      windowId,
+      includeUia: options?.includeUia ?? true,
+      includeOcr: options?.includeOcr ?? true,
+      includeScreenshot: options?.includeScreenshot ?? false,
+      annotate: options?.annotate ?? true,
+      maxNodes: options?.maxNodes ?? 150,
+      maxEdge: options?.maxEdge ?? 1280,
+      jpegQuality: options?.jpegQuality ?? 72,
+      bringToFront: options?.bringToFront ?? false,
+      query: options?.query ?? null,
     });
   },
 
@@ -317,6 +422,22 @@ export const desktopClient: DesktopAutomationClient = {
       tabDelayMs: options?.tabDelayMs ?? 65,
       expectedProcess: options?.expectedProcess ?? null,
     });
+  },
+
+  async updateHud(windowId, text, options) {
+    assertDesktopRuntime();
+    await invoke('computer_update_hud', {
+      windowId,
+      text,
+      tone: options?.tone ?? 'normal',
+      markerLocalX: options?.markerLocalX ?? null,
+      markerLocalY: options?.markerLocalY ?? null,
+    });
+  },
+
+  async hideHud() {
+    assertDesktopRuntime();
+    await invoke('computer_hide_hud');
   },
 
   async warmup() {

@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
+  ArrowDownIcon,
+  ChevronRightIcon,
   CircleAlertIcon,
   CopyIcon,
   LinkIcon,
@@ -17,6 +19,7 @@ import { MessageActions } from '@/components/ai-elements/message';
 import { AgentThinkingBlock } from '@/components/ai-elements/reasoning';
 import { AgentToolTrace } from '@/components/ai-elements/tool';
 import { copyText } from '@/lib/clipboard';
+import { isWeeklyReport } from '@/lib/period-summary';
 import { cn } from '@/lib/utils';
 import type {
   AgentConversation,
@@ -56,11 +59,67 @@ export function AgentChatView({
   onOpenReportInRightPanel,
   onOpenReportInClassic,
 }: AgentChatViewProps) {
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  const prevConvIdRef = useRef<string>(conversation.id);
+  const prevMsgCountRef = useRef<number>(conversation.messages.length);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
+
+  const handleTranscriptScroll = useCallback(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distFromBottom <= 140;
+    setShowScrollBottom(distFromBottom > 180);
+  }, []);
+
+  // 切换对话或用户发送新消息时：强制滚到真正的 scrollHeight（越过底部悬浮输入坞预留区，不被输入框挡住）
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [conversation.messages.length, conversation.updatedAt]);
+    const convSwitched = prevConvIdRef.current !== conversation.id;
+    const msgAdded = conversation.messages.length > prevMsgCountRef.current;
+    prevConvIdRef.current = conversation.id;
+    prevMsgCountRef.current = conversation.messages.length;
+
+    if (convSwitched) {
+      stickToBottomRef.current = true;
+      setShowScrollBottom(false);
+      requestAnimationFrame(() => scrollToBottom('auto'));
+      return;
+    }
+
+    if (msgAdded) {
+      stickToBottomRef.current = true;
+      setShowScrollBottom(false);
+      requestAnimationFrame(() =>
+        scrollToBottom(conversation.status === 'working' ? 'auto' : 'smooth'),
+      );
+      return;
+    }
+
+    if (stickToBottomRef.current) {
+      requestAnimationFrame(() => scrollToBottom('auto'));
+    }
+  }, [conversation.id, conversation.messages.length, conversation.updatedAt, conversation.status, scrollToBottom]);
+
+  // 监听内部内容高度变化（流式正文、工具步骤展开、卡片渲染），粘底态下实时跟到底部
+  useEffect(() => {
+    const node = contentRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (stickToBottomRef.current) {
+        scrollToBottom('auto');
+      }
+    });
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [conversation.id, scrollToBottom]);
 
   const renderAssistantMessage = (msg: AgentMessage) => {
     const report = msg.reportCard ? reportsById.get(msg.reportCard.reportId) : undefined;
@@ -68,9 +127,10 @@ export function AgentChatView({
     const showReasoning = Boolean(
       msg.reasoning && (msg.reasoning.streaming || msg.reasoning.content.trim().length > 0),
     );
+    const hasToolsGroup = Boolean((msg.tools && msg.tools.length > 0) || msg.chainOfThought);
 
     return (
-      <div key={msg.id} data-agent-msg="assistant" className="group/ai flex flex-col gap-2">
+      <div key={msg.id} data-agent-msg="assistant" className="group/ai flex flex-col gap-2.5">
         {/* 思考过程（Mellow thinking-loader / text-shimmer / thinking-state 风格） */}
         {showReasoning && msg.reasoning && (
           <AgentThinkingBlock
@@ -81,31 +141,34 @@ export function AgentChatView({
           />
         )}
 
-        {/* 工具调用（shadcn AI Elements Tool Trace 结构，运行中标题带流光） */}
-        {msg.tools?.map((tool) => (
-          <AgentToolTrace
-            key={tool.id}
-            name={tool.name}
-            title={tool.title}
-            status={tool.status}
-            duration={tool.duration}
-            terminalOutput={tool.terminalOutput}
-            paramsJson={tool.paramsJson}
-            resultJson={tool.resultJson}
-            thumbnailDataUrl={tool.thumbnailDataUrl}
-          />
-        ))}
+        {/* 工具调用与步骤归并：聚合成结构清晰的轻量执行卡片，消除多行散落杂乱感 */}
+        {hasToolsGroup && (
+          <div className="flex flex-col gap-0.5 rounded-[11px] border border-[var(--ag-hair)] bg-[var(--ag-card)]/60 p-1.5">
+            {msg.tools?.map((tool) => (
+              <AgentToolTrace
+                key={tool.id}
+                name={tool.name}
+                title={tool.title}
+                status={tool.status}
+                duration={tool.duration}
+                terminalOutput={tool.terminalOutput}
+                paramsJson={tool.paramsJson}
+                resultJson={tool.resultJson}
+                thumbnailDataUrl={tool.thumbnailDataUrl}
+              />
+            ))}
 
-        {/* 提交归并摘要也复用统一 Trace 行组件 */}
-        {msg.chainOfThought && (
-          <AgentToolTrace
-            name="chain_of_thought"
-            dataAttrName="chain-of-thought"
-            customLabel={msg.chainOfThought.summary}
-            duration={msg.chainOfThought.stepCountLabel}
-            status="done"
-            subSteps={msg.chainOfThought.steps}
-          />
+            {msg.chainOfThought && (
+              <AgentToolTrace
+                name="chain_of_thought"
+                dataAttrName="chain-of-thought"
+                customLabel={msg.chainOfThought.summary}
+                duration={msg.chainOfThought.stepCountLabel}
+                status="done"
+                subSteps={msg.chainOfThought.steps}
+              />
+            )}
+          </div>
         )}
 
         {msg.reportCard && report && (
@@ -145,19 +208,30 @@ export function AgentChatView({
                     <li
                       key={item.reportId}
                       data-queried-report-item={item.reportId}
-                      className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-[12.5px]"
+                      className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-[12.5px] transition-colors hover:bg-[var(--ag-wash)]"
                     >
-                      <span className="font-medium text-[var(--ag-ink)]">
+                      <span className="font-medium tabular-nums text-[var(--ag-ink)]">
                         {item.dateStart} 至 {item.dateEnd}
                       </span>
                       <span className="inline-flex h-5 items-center rounded-[6px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[11px] text-[var(--ag-ink2)]">
                         {item.templateName}
                       </span>
-                      <span className="text-[11.5px] text-[var(--ag-ink3)]">
+                      <span className="tabular-nums text-[11.5px] text-[var(--ag-ink3)]">
                         {item.itemCount} 条
                       </span>
                       <span className="flex-1" />
                       <div className="flex items-center gap-1.5">
+                        {fullReport && isWeeklyReport(fullReport) && (
+                          <button
+                            type="button"
+                            data-queried-report-fill-dingtalk={item.reportId}
+                            onClick={() => onFillDingTalk(fullReport.id)}
+                            className="inline-flex h-[26px] items-center gap-1 rounded-[7px] border border-[rgba(255,98,51,.28)] bg-[var(--ag-card-on)] px-2.5 text-xs font-semibold text-[var(--ag-accent-text)] transition-colors hover:bg-[var(--ag-canopy-soft)]"
+                          >
+                            <SendIcon size={12} />
+                            填到钉钉
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-queried-report-view={item.reportId}
@@ -247,22 +321,33 @@ export function AgentChatView({
         {msg.stackTraces?.map((st, idx) => (
           <details
             key={idx}
-            open
+            open={!msg.text}
             data-agent-stack-trace
-            className="overflow-hidden rounded-[10px] border border-[rgba(227,54,90,.35)]"
+            className="group/trace overflow-hidden rounded-[10px] border border-[rgba(227,54,90,.26)] bg-[rgba(227,54,90,.03)]"
           >
-            <summary className="flex cursor-pointer list-none items-center gap-2 bg-[rgba(227,54,90,.06)] px-3 py-2 text-[12.5px]">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12.5px] transition-colors hover:bg-[rgba(227,54,90,.05)]">
               <CircleAlertIcon size={14} className="shrink-0 text-[var(--ag-cutaway)]" />
-              <b className="font-semibold text-[var(--ag-cutaway-text)]">{st.title}</b>
-              {st.subtitle && <span className="text-[var(--ag-ink3)]">{st.subtitle}</span>}
+              <b className="min-w-0 flex-1 truncate font-semibold text-[var(--ag-cutaway-text)]">
+                {st.title}
+              </b>
+              <span className="shrink-0 text-[11px] text-[var(--ag-ink3)]">诊断详情</span>
+              <ChevronRightIcon
+                size={13}
+                className="shrink-0 text-[var(--ag-ink3)] transition-transform group-open/trace:rotate-90"
+              />
             </summary>
-            <ol className="m-0 list-none px-3 pb-2.5 pt-2 font-mono text-[11px] leading-[1.7] text-[var(--ag-ink2)]">
-              {st.frames.map((frame, fIdx) => (
-                <li key={fIdx} className="break-all">
-                  {frame}
-                </li>
-              ))}
-            </ol>
+            <div className="border-t border-[rgba(227,54,90,.16)] px-3 pb-2.5 pt-2">
+              {st.subtitle && (
+                <div className="mb-1.5 text-xs font-medium text-[var(--ag-ink2)]">{st.subtitle}</div>
+              )}
+              <ol className="m-0 list-none space-y-0.5 p-0 font-mono text-[11px] leading-[1.65] text-[var(--ag-ink3)]">
+                {st.frames.map((frame, fIdx) => (
+                  <li key={fIdx} className="break-all">
+                    {frame}
+                  </li>
+                ))}
+              </ol>
+            </div>
           </details>
         ))}
 
@@ -356,15 +441,20 @@ export function AgentChatView({
   };
 
   return (
-    <div data-agent-transcript className="flex-1 overflow-y-auto px-6 pb-[170px] pt-[22px]">
-      <div className="mx-auto flex w-full max-w-[740px] flex-col gap-4">
+    <div
+      ref={transcriptRef}
+      data-agent-transcript
+      onScroll={handleTranscriptScroll}
+      className="relative flex-1 overflow-y-auto px-6 pb-[196px] pt-6"
+    >
+      <div ref={contentRef} className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
         {conversation.messages.map((msg) => {
           if (msg.role === 'user') {
             return (
               <div
                 key={msg.id}
                 data-agent-msg="user"
-                className="group/user relative max-w-[80%] self-end"
+                className="group/user relative max-w-[82%] self-end"
               >
                 {msg.attachments && msg.attachments.length > 0 && (
                   <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
@@ -381,7 +471,7 @@ export function AgentChatView({
                     ))}
                   </div>
                 )}
-                <div className="ag-pop rounded-[14px] bg-[var(--ag-card)] px-3.5 py-2.5 text-[13.5px] font-medium leading-normal text-[var(--ag-ink)]">
+                <div className="ag-pop rounded-[16px] rounded-br-[5px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-4 py-2.5 text-[13.5px] font-medium leading-[1.55] text-[var(--ag-ink)] shadow-[0_1px_2px_rgba(21,23,28,.04)]">
                   {msg.text}
                 </div>
                 <MessageActions
@@ -419,8 +509,25 @@ export function AgentChatView({
 
           return renderAssistantMessage(msg);
         })}
-        <div ref={bottomRef} />
       </div>
+
+      {showScrollBottom && (
+        <div className="pointer-events-none sticky bottom-[118px] z-20 mt-3 flex justify-center">
+          <button
+            type="button"
+            data-scroll-to-bottom
+            onClick={() => {
+              stickToBottomRef.current = true;
+              setShowScrollBottom(false);
+              scrollToBottom('smooth');
+            }}
+            className="pointer-events-auto ag-pop inline-flex h-[30px] items-center gap-1.5 rounded-full border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)]/95 px-3 text-xs font-medium text-[var(--ag-ink)] shadow-[0_4px_14px_rgba(21,23,28,.12)] backdrop-blur-sm transition-colors hover:bg-[var(--ag-card)]"
+          >
+            <ArrowDownIcon size={13} className="text-[var(--ag-accent-text)]" />
+            <span>回到底部</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

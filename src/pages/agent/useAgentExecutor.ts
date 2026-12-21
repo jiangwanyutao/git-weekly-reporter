@@ -14,6 +14,7 @@ import {
 } from '@/lib/agent/planner';
 import { parseReportGroups } from '@/lib/agent/citations';
 import { DESKTOP_ONLY_ERROR, isTauriDesktop } from '@/lib/computer';
+import { finalizeInterruptedConversation } from '@/lib/agent/settings-validation';
 import { runDingTalkFill, type FillStepProgress } from '@/lib/dingtalk-fill';
 import { runQueryReportsStep, runRewriteReportStep } from './agentStepHelpers';
 import { fetchCommitFileChanges, fetchGitLogs } from '@/lib/git';
@@ -45,11 +46,48 @@ import type {
 export interface DingTalkConfirmRequest {
   reportId: string;
   rangeLabel: string;
+  itemCount?: number;
 }
 
 function formatDurationSec(ms: number | undefined): string | undefined {
   if (ms === undefined || ms < 0) return undefined;
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+// 限制流式思考/正文更新频率（~80ms 合并一次状态提交），避免长推理几千次全量重绘压垮 WebView2
+function createStreamThrottle(intervalMs = 80) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastAt = 0;
+  let pendingFn: (() => void) | null = null;
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pendingFn) {
+      const fn = pendingFn;
+      pendingFn = null;
+      lastAt = Date.now();
+      fn();
+    }
+  };
+
+  const schedule = (fn: () => void) => {
+    const elapsed = Date.now() - lastAt;
+    if (elapsed >= intervalMs && timer === null) {
+      lastAt = Date.now();
+      pendingFn = null;
+      fn();
+      return;
+    }
+    pendingFn = fn;
+    if (timer === null) {
+      timer = setTimeout(flush, Math.max(16, intervalMs - elapsed));
+    }
+  };
+
+  return { schedule, flush };
 }
 
 function mapFillStepsToTools(prefix: string, steps: FillStepProgress[]): ToolCallBlock[] {
@@ -104,17 +142,30 @@ export function useAgentExecutor(options?: {
     [],
   );
 
-  const stopCurrentExecution = useCallback(() => {
+  const stopCurrentExecution = useCallback((targetConvId?: string) => {
+    const convId = targetConvId ?? activeConvIdRef.current ?? useAppStore.getState().activeConversationId;
     abortRef.current?.abort();
     abortRef.current = null;
+    activeRunIdRef.current = null;
     activeConvIdRef.current = null;
+    // 兜底：无论后台 AbortController 是否仍在内存中（例如重启/HMR 遗留的假死会话），立即把 UI 状态收尾停下
+    if (convId) {
+      useAppStore.getState().updateConversation(convId, (c) =>
+        finalizeInterruptedConversation(c, '已停止'),
+      );
+    }
   }, []);
 
   const stopConversationExecution = useCallback((convId: string) => {
-    if (activeConvIdRef.current !== convId) return;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    activeConvIdRef.current = null;
+    if (activeConvIdRef.current === convId) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      activeRunIdRef.current = null;
+      activeConvIdRef.current = null;
+    }
+    useAppStore.getState().updateConversation(convId, (c) =>
+      finalizeInterruptedConversation(c, '已停止'),
+    );
   }, []);
 
   const runConversationTurnRef = useRef<
@@ -235,6 +286,17 @@ export function useAgentExecutor(options?: {
             }
           : undefined;
 
+        const savedWeeklyReports = state.reports
+          .filter((r) => !r.kind || r.kind === 'weekly')
+          .slice(0, 8)
+          .map((r) => ({
+            id: r.id,
+            templateName: resolveTemplateName(r),
+            dateStart: r.dateRange.start,
+            dateEnd: r.dateRange.end,
+            itemCount: parseReportGroups(r.content).reduce((n, g) => n + g.items.length, 0),
+          }));
+
         const { plan } = await requestAgentPlan(
           state.settings,
           {
@@ -248,6 +310,7 @@ export function useAgentExecutor(options?: {
             enabledProjects: scopedProjects,
             hasCurrentReport: Boolean(currentReportObj),
             currentReport,
+            savedWeeklyReports,
             recentMessages: priorMessages,
             reportsById,
             existingCommits: conv?.commits,
@@ -452,6 +515,7 @@ export function useAgentExecutor(options?: {
               ],
             }));
 
+            const genThrottle = createStreamThrottle(80);
             const res = await runReportGenerationPipeline({
               settings: effectiveSettings,
               enabledProjects: scopedProjects,
@@ -464,16 +528,18 @@ export function useAgentExecutor(options?: {
               signal: controller.signal,
               onReasoning: (chunk) => {
                 if (!chunk.trim()) return;
-                patchMessage(convId, assistantMsgId, (m) => ({
-                  ...m,
-                  reasoning: {
-                    content: chunk,
-                    streaming: true,
-                    durationSec: Math.max(1, Math.round((Date.now() - genStart) / 1000)),
-                  },
-                }));
+                genThrottle.schedule(() => {
+                  patchMessage(convId, assistantMsgId, (m) => ({
+                    ...m,
+                    reasoning: {
+                      content: chunk,
+                      streaming: true,
+                      durationSec: Math.max(1, Math.round((Date.now() - genStart) / 1000)),
+                    },
+                  }));
+                });
               },
-            });
+            }).finally(() => genThrottle.flush());
 
             latestReport = res.report;
             const groups = parseReportGroups(res.report.content);
@@ -763,16 +829,24 @@ export function useAgentExecutor(options?: {
               throw new Error(DESKTOP_ONLY_ERROR);
             }
             const curState = useAppStore.getState();
+            const isWeeklyReport = (r: Report | undefined): r is Report =>
+              Boolean(r && (!r.kind || r.kind === 'weekly'));
+            // 优先选本轮显式指定的 report_id -> 本轮刚 query_reports 查到的真实周报（排除月度/年度总结！）-> 当前对话周报 -> 最新一份周报
+            const queriedWeekly = queriedReportsList.find((r) => isWeeklyReport(r));
             const targetReport =
               (step.report_id ? curState.reports.find((r) => r.id === step.report_id) : undefined) ??
+              queriedWeekly ??
+              (isWeeklyReport(latestReport) ? latestReport : undefined) ??
+              curState.reports.find((r) => isWeeklyReport(r)) ??
               latestReport ??
               curState.reports[0];
             if (!targetReport) {
               throw new Error('没有找到可填写的周报，请先生成周报后再填到钉钉');
             }
             const rangeLabel = `${targetReport.dateRange.start} 至 ${targetReport.dateRange.end}`;
+            const itemCount = parseReportGroups(targetReport.content).reduce((n, g) => n + g.items.length, 0);
             const confirmed = requestDingTalkConfirmRef.current
-              ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel })
+              ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel, itemCount })
               : true;
             if (!confirmed) {
               patchMessage(convId, assistantMsgId, (m) => ({
@@ -801,7 +875,7 @@ export function useAgentExecutor(options?: {
               },
             });
             const t = fillResult.timings;
-            const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（截图 ${(t.screenshotMs / 1000).toFixed(1)}s · 看图模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，调用看图模型 ${t.visionCalls} 次）`;
+            const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（感知 ${(t.screenshotMs / 1000).toFixed(1)}s · 模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，推理 ${t.visionCalls} 轮）`;
             if (!fillResult.ok) {
               if (fillResult.aborted) {
                 patchMessage(convId, assistantMsgId, (m) => ({
@@ -851,41 +925,50 @@ export function useAgentExecutor(options?: {
           } else if (step.action === 'answer') {
             setConvStatus(convId, 'working', '正在回答');
             const answerStart = Date.now();
+            const ansThrottle = createStreamThrottle(80);
             const onStreamAnswer = (chunk: string) => {
-              patchMessage(convId, assistantMsgId, (m) => ({ ...m, text: chunk }));
+              ansThrottle.schedule(() => {
+                patchMessage(convId, assistantMsgId, (m) => ({ ...m, text: chunk }));
+              });
             };
             const onReasoningAnswer = (chunk: string) => {
               if (!chunk.trim()) return;
-              patchMessage(convId, assistantMsgId, (m) => ({
-                ...m,
-                reasoning: {
-                  content: chunk,
-                  streaming: true,
-                  durationSec: Math.max(1, Math.round((Date.now() - answerStart) / 1000)),
-                },
-              }));
+              ansThrottle.schedule(() => {
+                patchMessage(convId, assistantMsgId, (m) => ({
+                  ...m,
+                  reasoning: {
+                    content: chunk,
+                    streaming: true,
+                    durationSec: Math.max(1, Math.round((Date.now() - answerStart) / 1000)),
+                  },
+                }));
+              });
             };
             let answerText: string;
-            if (queriedReportsInThisTurn) {
-              answerText = await requestReportsSummaryAnswer(
-                buildEffectiveSettings(),
-                effectiveInstruction,
-                queriedReportsList,
-                controller.signal,
-                onStreamAnswer,
-                onReasoningAnswer,
-              );
-            } else if (fetchedCommitsInThisTurn) {
-              answerText = await requestCommitsAnswer(
-                buildEffectiveSettings(),
-                effectiveInstruction,
-                fetchedCommits,
-                controller.signal,
-                onStreamAnswer,
-                onReasoningAnswer,
-              );
-            } else {
-              answerText = step.text;
+            try {
+              if (queriedReportsInThisTurn) {
+                answerText = await requestReportsSummaryAnswer(
+                  buildEffectiveSettings(),
+                  effectiveInstruction,
+                  queriedReportsList,
+                  controller.signal,
+                  onStreamAnswer,
+                  onReasoningAnswer,
+                );
+              } else if (fetchedCommitsInThisTurn) {
+                answerText = await requestCommitsAnswer(
+                  buildEffectiveSettings(),
+                  effectiveInstruction,
+                  fetchedCommits,
+                  controller.signal,
+                  onStreamAnswer,
+                  onReasoningAnswer,
+                );
+              } else {
+                answerText = step.text;
+              }
+            } finally {
+              ansThrottle.flush();
             }
             patchMessage(convId, assistantMsgId, (m) => ({
               ...m,
@@ -1010,8 +1093,12 @@ export function useAgentExecutor(options?: {
         return;
       }
       const rangeLabel = `${targetReport.dateRange.start} 至 ${targetReport.dateRange.end}`;
+      const itemCount = parseReportGroups(targetReport.content).reduce(
+        (n, g) => n + g.items.length,
+        0,
+      );
       const confirmed = requestDingTalkConfirmRef.current
-        ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel })
+        ? await requestDingTalkConfirmRef.current({ reportId: targetReport.id, rangeLabel, itemCount })
         : true;
       if (!confirmed) return;
 
@@ -1059,7 +1146,7 @@ export function useAgentExecutor(options?: {
           },
         });
         const t = fillResult.timings;
-        const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（截图 ${(t.screenshotMs / 1000).toFixed(1)}s · 看图模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，调用看图模型 ${t.visionCalls} 次）`;
+        const timingLine = `总耗时 ${(t.totalMs / 1000).toFixed(1)}s（感知 ${(t.screenshotMs / 1000).toFixed(1)}s · 模型 ${(t.modelMs / 1000).toFixed(1)}s · 操作 ${(t.actionMs / 1000).toFixed(1)}s · 等待 ${(t.waitMs / 1000).toFixed(1)}s，推理 ${t.visionCalls} 轮）`;
         if (!fillResult.ok) {
           if (fillResult.aborted) {
             patchMessage(convId, assistantMsgId, (m) => ({

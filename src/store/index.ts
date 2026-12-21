@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type { AgentConversation, AppSettings, ModelProvider, Project, Report, UiMode } from '@/types';
 import { DEFAULT_PROMPT, DEFAULT_TEMPLATE_ID, resolvePromptTemplate } from './prompt-templates';
 import { DEFAULT_PROXY_URL, migrateProxySettings } from '@/lib/proxy';
@@ -7,9 +7,11 @@ import { DEFAULT_MCP_SETTINGS, migrateMcpSettings } from '@/lib/mcp';
 import { DEFAULT_BACKUP_SETTINGS, migrateBackupSettings } from '@/lib/backup';
 import { deleteConversationState } from '@/lib/agent/conversations';
 import {
+  finalizeInterruptedConversation,
   migrateAgentSettings,
   migratePersistedConversations,
   migratePersistedReports,
+  stripHeavyConversationPayloads,
 } from '@/lib/agent/settings-validation';
 
 export const APP_STORAGE_KEY = 'git-weekly-reporter-storage';
@@ -112,7 +114,7 @@ export function migratePersistedAppState(
     settings: mergedSettings,
     reports: migratePersistedReports(persisted?.reports),
     uiMode: resolvedUiMode,
-    conversations: migratePersistedConversations(persisted?.conversations),
+    conversations: stripHeavyConversationPayloads(migratePersistedConversations(persisted?.conversations)),
     activeConversationId:
       typeof persisted?.activeConversationId === 'string' ? persisted.activeConversationId : null,
   };
@@ -150,6 +152,63 @@ interface AppState {
   replacePersistedState: (next: PersistedAppStateSlice) => void;
 }
 
+
+// 防抖 + 容错的 localStorage 适配器：流式生成时避免每个 token 同步 JSON.stringify 全量状态并捕获配额溢出，防止白屏崩溃
+function createSafeDebouncedLocalStorage(debounceMs = 240): StateStorage {
+  const pending = new Map<string, string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (typeof window === 'undefined' || !window.localStorage) {
+      pending.clear();
+      return;
+    }
+    for (const [key, val] of pending.entries()) {
+      try {
+        window.localStorage.setItem(key, val);
+      } catch (err) {
+        console.warn('[store] localStorage 写入超限或失败，已跳过本次落盘以保护界面不崩溃:', err);
+      }
+    }
+    pending.clear();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+  }
+
+  return {
+    getItem: (name) => {
+      if (pending.has(name)) return pending.get(name) ?? null;
+      if (typeof window === 'undefined' || !window.localStorage) return null;
+      try {
+        return window.localStorage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      pending.set(name, value);
+      if (timer === null) {
+        timer = setTimeout(flush, debounceMs);
+      }
+    },
+    removeItem: (name) => {
+      pending.delete(name);
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      try {
+        window.localStorage.removeItem(name);
+      } catch {}
+    },
+  };
+}
+
+const safePersistedStorage = createJSONStorage(() => createSafeDebouncedLocalStorage(240));
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -266,12 +325,26 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: APP_STORAGE_KEY,
+      storage: safePersistedStorage,
+      partialize: (state) => ({
+        projects: state.projects,
+        settings: state.settings,
+        reports: state.reports,
+        uiMode: state.uiMode,
+        conversations: stripHeavyConversationPayloads(state.conversations),
+        activeConversationId: state.activeConversationId,
+      }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<AppState> | undefined;
         const migrated = migratePersistedAppState(persisted, currentState.settings);
+        // 应用启动/刷新恢复时，上次异常中断遗留在持久化里的 working 会话已没有后台执行器，统一收尾为「已中断」
+        const recoveredConversations = migrated.conversations.map((c) =>
+          finalizeInterruptedConversation(c, '已中断'),
+        );
         return {
           ...currentState,
           ...migrated,
+          conversations: recoveredConversations,
         };
       },
     }

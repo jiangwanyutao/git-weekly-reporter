@@ -80,7 +80,11 @@ type LastCallSlot = Arc<StdMutex<Option<McpLastCall>>>;
 struct RunningServer {
     cancel: CancellationToken,
     join_handle: tauri::async_runtime::JoinHandle<()>,
+    alive: Arc<std::sync::atomic::AtomicBool>,
     url: String,
+    host: String,
+    port: u16,
+    token: String,
 }
 
 #[derive(Default)]
@@ -741,19 +745,47 @@ pub async fn mcp_start(
     }
 
     let mut guard = state.server.lock().await;
-    // 已在运行时先平滑停止，确保端口释放后再按新参数启动。
+    // 若当前进程已在相同 host/port/token 上监听且未退出（如前端刷新或 HMR 重载触发同步），直接复用现有服务，避免误报“另一个 AI 周报占用端口”及断开已连接的 MCP 会话
+    if let Some(existing) = guard.as_ref() {
+        if existing.alive.load(std::sync::atomic::Ordering::Acquire)
+            && !existing.cancel.is_cancelled()
+            && existing.host == host
+            && existing.port == port
+            && existing.token == token
+        {
+            return Ok(existing.url.clone());
+        }
+    }
+
+    // 参数变更或旧服务已结束时先平滑停止，确保端口释放后再按新参数启动。
     if let Some(running) = guard.take() {
         running.cancel.cancel();
         let _ = running.join_handle.await;
     }
 
     let mut bind_result = tokio::net::TcpListener::bind((host.as_str(), port)).await;
-    // 仅在应用启动时的自动启动遇到 AddrInUse 时等 1 秒重试一次（覆盖开发版重启旧进程尚未释放端口的竞态）
-    if retry_on_addr_in_use.unwrap_or(false)
-        && matches!(&bind_result, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
-    {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        bind_result = tokio::net::TcpListener::bind((host.as_str(), port)).await;
+    // 启动自动重试或本进程长连接刚断开尚未释放端口时，短暂等待重试，消除自身 PID 占用竞态
+    if matches!(&bind_result, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse) {
+        let self_pid = std::process::id();
+        let max_retries = if retry_on_addr_in_use.unwrap_or(false) { 6 } else { 3 };
+        for attempt in 0..max_retries {
+            if attempt == 0 {
+                let owner_pid = tauri::async_runtime::spawn_blocking(move || {
+                    find_port_owner(port).map(|o| o.pid)
+                })
+                .await
+                .ok()
+                .flatten();
+                if !retry_on_addr_in_use.unwrap_or(false) && owner_pid != Some(self_pid) {
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            bind_result = tokio::net::TcpListener::bind((host.as_str(), port)).await;
+            if bind_result.is_ok() {
+                break;
+            }
+        }
     }
 
     let listener = match bind_result {
@@ -793,29 +825,36 @@ pub async fn mcp_start(
         );
 
     let auth_state = AuthState {
-        token: Arc::new(token),
+        token: Arc::new(token.clone()),
     };
     let router = Router::new()
         .route_service("/mcp", service)
         .layer(middleware::from_fn_with_state(auth_state, security_middleware));
 
     let ct_serve = ct.clone();
+    let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let alive_task = alive.clone();
     let join_handle = tauri::async_runtime::spawn(async move {
         let _ = axum::serve(listener, router)
             .with_graceful_shutdown(async move { ct_serve.cancelled_owned().await })
             .await;
+        alive_task.store(false, std::sync::atomic::Ordering::Release);
     });
 
     let display_host = if host == "0.0.0.0" {
         detect_lan_ipv4().unwrap_or_else(|_| "127.0.0.1".to_string())
     } else {
-        host
+        host.clone()
     };
     let url = format!("http://{display_host}:{port}/mcp");
     *guard = Some(RunningServer {
         cancel: ct,
         join_handle,
+        alive,
         url: url.clone(),
+        host,
+        port,
+        token,
     });
     Ok(url)
 }

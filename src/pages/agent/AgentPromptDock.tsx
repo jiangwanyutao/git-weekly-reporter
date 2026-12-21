@@ -94,6 +94,14 @@ export function AgentPromptDock({
     return () => window.removeEventListener('click', close);
   }, []);
 
+  // 输入多行内容时自动撑高输入框（最高 148px），清空后自动恢复单行高度
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(148, Math.max(44, ta.scrollHeight))}px`;
+  }, [draftText]);
+
   const activeProvider = getActiveProvider(settings);
   const totalTokens =
     tokenEstimate.commitsAndContext +
@@ -185,7 +193,7 @@ export function AgentPromptDock({
   return (
     <div
       data-agent-dock
-      className="pointer-events-none absolute bottom-0 left-0 right-0 flex flex-col items-center bg-gradient-to-b from-transparent via-[var(--ag-surface)] to-[var(--ag-surface)] px-6 pb-3.5 pt-6"
+      className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 flex flex-col items-center bg-gradient-to-b from-transparent via-[var(--ag-surface)]/92 to-[var(--ag-surface)] px-6 pb-4 pt-7"
     >
       {/* 多步执行计划条：贴在输入框正上方，可折叠展开，完成后自动收起 */}
       {activePlan && planTotal >= 2 && (
@@ -193,7 +201,7 @@ export function AgentPromptDock({
           data-dock-plan-bar
           data-dock-plan-expanded={planExpanded ? 'true' : 'false'}
           data-dock-plan-steps={planTotal}
-          className="pointer-events-auto mb-0 w-full max-w-[740px] px-2.5"
+          className="pointer-events-auto mb-0 w-full max-w-[760px] px-2.5"
         >
           <div className="overflow-hidden rounded-t-[11px] border border-b-0 border-[var(--ag-hair-strong)] bg-[var(--ag-card)] shadow-[0_-2px_8px_rgba(21,23,28,.03)]">
             <button
@@ -302,7 +310,7 @@ export function AgentPromptDock({
         </div>
       )}
 
-      <div className="pointer-events-auto w-full max-w-[740px] rounded-[14px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] shadow-[0_2px_10px_rgba(21,23,28,.06)] focus-within:border-[rgba(255,98,51,.5)]">
+      <div className="pointer-events-auto w-full max-w-[760px] rounded-[16px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] shadow-[0_6px_24px_rgba(21,23,28,.07),0_1px_3px_rgba(21,23,28,.04)] transition-[border-color,box-shadow] focus-within:border-[rgba(255,98,51,.55)] focus-within:shadow-[0_8px_28px_rgba(21,23,28,.09),0_0_0_3px_rgba(255,98,51,.1)]">
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
             {attachments.map((att) => (
@@ -339,8 +347,8 @@ export function AgentPromptDock({
               if (!running) submit();
             }
           }}
-          placeholder="回复，或让它停下来"
-          className="block min-h-[44px] w-full resize-none border-0 bg-transparent px-3.5 pb-1 pt-2.5 text-[13.5px] leading-normal text-[var(--ag-ink)] outline-none placeholder:text-[var(--ag-ink3)]"
+          placeholder="输入指令（如：生成本周周报、查看本周周报、填到钉钉）…"
+          className="block max-h-[148px] min-h-[44px] w-full resize-none overflow-y-auto border-0 bg-transparent px-4 pb-1.5 pt-3 text-[13.5px] leading-[1.5] text-[var(--ag-ink)] outline-none placeholder:text-[var(--ag-ink3)]"
         />
 
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5 pl-2 pt-1">

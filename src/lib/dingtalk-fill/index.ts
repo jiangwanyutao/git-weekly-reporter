@@ -6,11 +6,52 @@ export {
 export {
   imagePointToScreen,
   imagePointToWindowLocal,
+  normalizedPointToWindowLocal,
   windowLocalToScreen,
   type ImagePoint,
   type ScreenPoint,
   type WindowLocalPoint,
 } from './coords.ts';
+export {
+  annotateForbiddenElements,
+  buildObservationSignature,
+  buildWindowObservation,
+  detectElementOverlaps,
+  formatElementTable,
+  fuseObservedElements,
+  OBSERVATION_TTL_MS,
+  ObservationStore,
+  QUALITY_VISION_THRESHOLD,
+  scoreElementQuality,
+  uiaElementsToObservedRaw,
+  type ObservedElement,
+  type ResolveElementResult,
+  type WindowObservation,
+} from './perception.ts';
+export {
+  describeDesktopToolCall,
+  DINGTALK_AGENT_TOOLS,
+  executeDesktopTool,
+  performWindowObserve,
+  type ToolExecutionContext,
+  type ToolExecutionOutcome,
+  type ToolRuntimeTracker,
+} from './tools.ts';
+export {
+  buildDingTalkAgentSystemPrompt,
+  compactMessagesImages,
+  runDingTalkAgentLoop,
+  type AgentTurnCallFn,
+  type RunDingTalkAgentOptions,
+} from './agent-loop.ts';
+export {
+  extractFormLayoutFromElements,
+  FallbackToAgentError,
+  runDingTalkOcrFastFill,
+  type DetectedWorkRow,
+  type OcrFormLayout,
+  type RunDingTalkOcrFastOptions,
+} from './ocr-fast-runner.ts';
 export {
   parseDingTalkWeeklyReport,
   splitProjectHoursPair,
