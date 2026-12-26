@@ -7,7 +7,7 @@ import { basename, planImport, type ImportCandidate } from '@/lib/project-import
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { cn } from '@/lib/utils';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

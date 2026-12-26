@@ -44,21 +44,21 @@ function OptionCard({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex items-start gap-2.5 rounded-[11px] border px-3.5 py-3 text-left transition-colors',
+        'flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors',
         selected
-          ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)]'
-          : 'border-[var(--sp-line-2)] bg-[var(--sp-surface)] hover:border-[var(--sp-primary)]',
+          ? 'border-[var(--sp-ink)] bg-[var(--sp-surface-2)]'
+          : 'border-[var(--sp-line)] bg-[var(--sp-surface)] hover:border-[var(--sp-line-2)] hover:bg-[var(--sp-surface-2)]/50',
       )}
     >
       <span
         className={cn(
-          'mt-0.5 h-4 w-4 shrink-0 rounded-full bg-[var(--sp-surface)]',
-          selected ? 'border-[5px] border-[var(--sp-primary)]' : 'border-[1.5px] border-[var(--sp-line-2)]',
+          'mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full bg-[var(--sp-surface)]',
+          selected ? 'border-[4px] border-[var(--sp-ink)]' : 'border border-[var(--sp-line-2)]',
         )}
       />
       <span>
-        <b className="block text-[13px] font-semibold text-[var(--sp-ink)]">{title}</b>
-        <small className="block text-xs text-[var(--sp-ink-3)]">{desc}</small>
+        <b className="block text-[12.5px] font-semibold text-[var(--sp-ink)]">{title}</b>
+        <small className="block text-[11.5px] text-[var(--sp-ink-3)]">{desc}</small>
       </span>
     </button>
   );
@@ -68,20 +68,20 @@ export function NotionTab({ settings, testResult, onChange, onVerify }: Props) {
   const [showToken, setShowToken] = useState(false);
 
   return (
-    <div className="flex max-w-[820px] flex-col gap-4">
+    <div className="flex flex-col gap-3.5">
       {/* 连接卡片 */}
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
+        <div className="mb-3.5 flex items-center gap-2.5">
           <span
             style={tileToneStyle(5)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] text-[15px] font-bold"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] text-[13px] font-bold"
           >
             N
           </span>
           <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">连接</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              在 Notion 创建内部集成，把集成加入目标页面后填写
+            <b className="block text-[13.5px] font-semibold text-[var(--sp-ink)]">连接配置</b>
+            <small className="text-[11.5px] text-[var(--sp-ink-3)]">
+              Notion 内部集成凭据与目标页面
             </small>
           </div>
           {testResult?.state === 'ok' && (

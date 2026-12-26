@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import {
-  ArrowDownIcon,
+  CheckIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CopyIcon,
@@ -12,13 +13,13 @@ import {
   SendIcon,
   ThumbsUpIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { HoverCopyButton } from '@/components/HoverCopyButton';
-import { RadioGroup } from '@/components/ui/mellow';
 import { MessageActions } from '@/components/ai-elements/message';
 import { AgentThinkingBlock } from '@/components/ai-elements/reasoning';
 import { AgentToolTrace } from '@/components/ai-elements/tool';
 import { copyText } from '@/lib/clipboard';
+import { springs } from '@/lib/motion';
 import { isWeeklyReport } from '@/lib/period-summary';
 import { cn } from '@/lib/utils';
 import type {
@@ -41,7 +42,8 @@ interface AgentChatViewProps {
   onPickSuggestion: (text: string) => void;
   onViewReportDetail: (reportId: string) => void;
   onOpenReportInRightPanel: (reportId: string) => void;
-  onOpenReportInClassic: (reportId: string) => void;
+  onShowScrollBottomChange?: (show: boolean) => void;
+  scrollBottomSignal?: number;
 }
 
 export function AgentChatView({
@@ -57,14 +59,24 @@ export function AgentChatView({
   onPickSuggestion,
   onViewReportDetail,
   onOpenReportInRightPanel,
-  onOpenReportInClassic,
+  onShowScrollBottomChange,
+  scrollBottomSignal = 0,
 }: AgentChatViewProps) {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const prevConvIdRef = useRef<string>(conversation.id);
   const prevMsgCountRef = useRef<number>(conversation.messages.length);
-  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const showScrollBottomRef = useRef(false);
+
+  const reportShowScrollBottom = useCallback(
+    (next: boolean) => {
+      if (showScrollBottomRef.current === next) return;
+      showScrollBottomRef.current = next;
+      onShowScrollBottomChange?.(next);
+    },
+    [onShowScrollBottomChange],
+  );
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = transcriptRef.current;
@@ -72,13 +84,20 @@ export function AgentChatView({
     el.scrollTo({ top: el.scrollHeight, behavior });
   }, []);
 
+  useEffect(() => {
+    if (scrollBottomSignal === 0) return;
+    stickToBottomRef.current = true;
+    reportShowScrollBottom(false);
+    scrollToBottom('smooth');
+  }, [scrollBottomSignal, reportShowScrollBottom, scrollToBottom]);
+
   const handleTranscriptScroll = useCallback(() => {
     const el = transcriptRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickToBottomRef.current = distFromBottom <= 140;
-    setShowScrollBottom(distFromBottom > 180);
-  }, []);
+    reportShowScrollBottom(distFromBottom > 180);
+  }, [reportShowScrollBottom]);
 
   // 切换对话或用户发送新消息时：强制滚到真正的 scrollHeight（越过底部悬浮输入坞预留区，不被输入框挡住）
   useEffect(() => {
@@ -89,14 +108,14 @@ export function AgentChatView({
 
     if (convSwitched) {
       stickToBottomRef.current = true;
-      setShowScrollBottom(false);
+      reportShowScrollBottom(false);
       requestAnimationFrame(() => scrollToBottom('auto'));
       return;
     }
 
     if (msgAdded) {
       stickToBottomRef.current = true;
-      setShowScrollBottom(false);
+      reportShowScrollBottom(false);
       requestAnimationFrame(() =>
         scrollToBottom(conversation.status === 'working' ? 'auto' : 'smooth'),
       );
@@ -106,7 +125,7 @@ export function AgentChatView({
     if (stickToBottomRef.current) {
       requestAnimationFrame(() => scrollToBottom('auto'));
     }
-  }, [conversation.id, conversation.messages.length, conversation.updatedAt, conversation.status, scrollToBottom]);
+  }, [conversation.id, conversation.messages.length, conversation.updatedAt, conversation.status, scrollToBottom, reportShowScrollBottom]);
 
   // 监听内部内容高度变化（流式正文、工具步骤展开、卡片渲染），粘底态下实时跟到底部
   useEffect(() => {
@@ -176,7 +195,7 @@ export function AgentChatView({
             report={report}
             rangeLabel={msg.reportCard.rangeLabel}
             onOpenRightPanel={() => onOpenReportInRightPanel(report.id)}
-            onOpenClassic={() => onOpenReportInClassic(report.id)}
+            onOpenHistory={() => onViewReportDetail(report.id)}
             onFillDingTalk={() => onFillDingTalk(report.id)}
           />
         )}
@@ -294,28 +313,79 @@ export function AgentChatView({
         )}
 
         {msg.questionnaire && (
-          <div
+          <motion.div
             data-agent-questionnaire
-            className="flex flex-col gap-2 rounded-[10px] border border-[var(--ag-hair-strong)] p-3"
+            initial={{ opacity: 0, y: 8, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={springs.card}
+            className={cn(
+              'overflow-hidden rounded-[14px] border bg-[var(--ag-surface)] p-3.5 shadow-[var(--ag-sheet-shadow)]',
+              msg.questionnaire.resolved
+                ? 'border-[var(--ag-hair)]'
+                : 'border-[color-mix(in_srgb,var(--ag-canopy)_32%,var(--ag-hair-strong))]',
+            )}
           >
-            <b className="text-[13px] font-semibold text-[var(--ag-ink)]">
-              {msg.questionnaire.question}
-            </b>
-            <RadioGroup
-              variant="card"
-              themeVariant="agent"
-              name={`quest-${msg.questionnaire.id}`}
-              ariaLabel={msg.questionnaire.question}
-              value={msg.questionnaire.selected ?? ''}
-              disabled={Boolean(msg.questionnaire.resolved)}
-              onValueChange={(label) => onSelectQuestionnaire(msg.id, label)}
-              options={msg.questionnaire.options.map((opt) => ({
-                value: opt.label,
-                label: opt.label,
-                meta: opt.hint,
-              }))}
-            />
-          </div>
+            <div className="mb-2.5 flex items-center gap-2">
+              <b className="text-[13.5px] font-semibold text-[var(--ag-ink-strong)]">
+                {msg.questionnaire.question}
+              </b>
+              {!msg.questionnaire.resolved ? (
+                <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--ag-canopy-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--ag-accent-text)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--ag-canopy)]" />
+                  等待确认
+                </span>
+              ) : (
+                <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-[var(--ag-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--ag-ink2)]">
+                  <CheckIcon size={11} className="text-[var(--ag-landed)]" />
+                  已选择
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              {msg.questionnaire.options.map((opt, idx) => {
+                const isSelected = msg.questionnaire?.selected === opt.label;
+                const isDisabled = Boolean(msg.questionnaire?.resolved);
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => onSelectQuestionnaire(msg.id, opt.label)}
+                    className={cn(
+                      'group/opt flex w-full items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-all',
+                      isSelected
+                        ? 'border-[var(--ag-ink-strong)] bg-[var(--ag-card)] shadow-[var(--ag-raised-shadow)]'
+                        : isDisabled
+                          ? 'border-transparent bg-transparent opacity-55'
+                          : 'border-[var(--ag-hair)] bg-[var(--ag-surface)] hover:border-[var(--ag-hair-strong)] hover:bg-[var(--ag-wash)]',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums transition-colors',
+                        isSelected
+                          ? 'bg-[var(--ag-action)] text-[var(--ag-action-ink)]'
+                          : 'bg-[var(--ag-card)] text-[var(--ag-ink2)] group-hover/opt:bg-[var(--ag-selected)]',
+                      )}
+                    >
+                      {isSelected ? <CheckIcon size={11} /> : idx + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-medium text-[var(--ag-ink-strong)]">
+                        {opt.label}
+                      </span>
+                      {opt.hint && (
+                        <span className="mt-0.5 block text-[12px] leading-snug text-[var(--ag-ink2)]">
+                          {opt.hint}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
         )}
 
         {msg.stackTraces?.map((st, idx) => (
@@ -441,93 +511,77 @@ export function AgentChatView({
   };
 
   return (
-    <div
-      ref={transcriptRef}
-      data-agent-transcript
-      onScroll={handleTranscriptScroll}
-      className="relative flex-1 overflow-y-auto px-6 pb-[196px] pt-6"
-    >
-      <div ref={contentRef} className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
-        {conversation.messages.map((msg) => {
-          if (msg.role === 'user') {
-            return (
-              <div
-                key={msg.id}
-                data-agent-msg="user"
-                className="group/user relative max-w-[82%] self-end"
-              >
-                {msg.attachments && msg.attachments.length > 0 && (
-                  <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-                    {msg.attachments.map((att) => (
-                      <span
-                        key={att.id}
-                        className="inline-flex h-[34px] items-center gap-2 rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] pl-1.5 pr-2.5 text-xs text-[var(--ag-ink)]"
-                      >
-                        <span className="grid h-[22px] min-w-[30px] place-items-center rounded-[6px] bg-[var(--ag-canopy-soft)] px-1 text-[11px] font-bold text-[var(--ag-accent-text)]">
-                          {att.ext}
-                        </span>
-                        <span>{att.name}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="ag-pop rounded-[16px] rounded-br-[5px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-4 py-2.5 text-[13.5px] font-medium leading-[1.55] text-[var(--ag-ink)] shadow-[0_1px_2px_rgba(21,23,28,.04)]">
-                  {msg.text}
-                </div>
-                <MessageActions
-                  data-msg-actions="user"
-                  className="mt-1 justify-end gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100"
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={transcriptRef}
+        data-agent-transcript
+        onScroll={handleTranscriptScroll}
+        className="relative flex-1 overflow-y-auto px-6 pb-[212px] pt-6"
+      >
+        <div ref={contentRef} className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
+          {conversation.messages.map((msg) => {
+            if (msg.role === 'user') {
+              return (
+                <div
+                  key={msg.id}
+                  data-agent-msg="user"
+                  className="group/user relative max-w-[82%] self-end"
                 >
-                  <button
-                    type="button"
-                    aria-label="编辑"
-                    title="编辑"
-                    onClick={() => onEditUserMessage(msg.text || '')}
-                    className="grid h-[26px] w-[26px] place-items-center rounded-[7px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
-                  >
-                    <PencilIcon size={13} />
-                  </button>
-                  {msg.text && (
-                    <HoverCopyButton
-                      text={msg.text}
-                      label="消息"
-                      ariaLabel="复制这一条"
-                      title="复制消息"
-                      variant="inline"
-                      themeVariant="agent"
-                      iconSize={13}
-                      dataAttrs={{
-                        'data-msg-copy': 'user',
-                        'data-msg-id': msg.id,
-                      }}
-                    />
+                  {msg.attachments && msg.attachments.length > 0 && (
+                    <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                      {msg.attachments.map((att) => (
+                        <span
+                          key={att.id}
+                          className="inline-flex h-[34px] items-center gap-2 rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] pl-1.5 pr-2.5 text-xs text-[var(--ag-ink)]"
+                        >
+                          <span className="grid h-[22px] min-w-[30px] place-items-center rounded-[6px] bg-[var(--ag-canopy-soft)] px-1 text-[11px] font-bold text-[var(--ag-accent-text)]">
+                            {att.ext}
+                          </span>
+                          <span>{att.name}</span>
+                        </span>
+                      ))}
+                    </div>
                   )}
-                </MessageActions>
-              </div>
-            );
-          }
+                  <div className="ag-pop rounded-[16px] rounded-br-[5px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-4 py-2.5 text-[13.5px] font-medium leading-[1.55] text-[var(--ag-ink)] shadow-[0_1px_2px_rgba(21,23,28,.04)]">
+                    {msg.text}
+                  </div>
+                  <MessageActions
+                    data-msg-actions="user"
+                    className="mt-1 justify-end gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100"
+                  >
+                    <button
+                      type="button"
+                      aria-label="编辑"
+                      title="编辑"
+                      onClick={() => onEditUserMessage(msg.text || '')}
+                      className="grid h-[26px] w-[26px] place-items-center rounded-[7px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+                    >
+                      <PencilIcon size={13} />
+                    </button>
+                    {msg.text && (
+                      <HoverCopyButton
+                        text={msg.text}
+                        label="消息"
+                        ariaLabel="复制这一条"
+                        title="复制消息"
+                        variant="inline"
+                        themeVariant="agent"
+                        iconSize={13}
+                        dataAttrs={{
+                          'data-msg-copy': 'user',
+                          'data-msg-id': msg.id,
+                        }}
+                      />
+                    )}
+                  </MessageActions>
+                </div>
+              );
+            }
 
-          return renderAssistantMessage(msg);
-        })}
-      </div>
-
-      {showScrollBottom && (
-        <div className="pointer-events-none sticky bottom-[118px] z-20 mt-3 flex justify-center">
-          <button
-            type="button"
-            data-scroll-to-bottom
-            onClick={() => {
-              stickToBottomRef.current = true;
-              setShowScrollBottom(false);
-              scrollToBottom('smooth');
-            }}
-            className="pointer-events-auto ag-pop inline-flex h-[30px] items-center gap-1.5 rounded-full border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)]/95 px-3 text-xs font-medium text-[var(--ag-ink)] shadow-[0_4px_14px_rgba(21,23,28,.12)] backdrop-blur-sm transition-colors hover:bg-[var(--ag-card)]"
-          >
-            <ArrowDownIcon size={13} className="text-[var(--ag-accent-text)]" />
-            <span>回到底部</span>
-          </button>
+            return renderAssistantMessage(msg);
+          })}
         </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { relaunch } from '@tauri-apps/plugin-process';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import dayjs from 'dayjs';
 import { testModelConnection } from '@/lib/glm';
 import { verifyNotionConnection } from '@/lib/notion';

@@ -8,7 +8,7 @@ import {
   LoaderCircleIcon,
   SquareIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { CircleAlertIcon, GlobeIcon, PlugIcon } from '@animateicons/react/lucide';
+import { CircleAlertIcon, PlugIcon } from '@animateicons/react/lucide';
 import { DEFAULT_PROXY_URL, validateProxyUrl } from '@/lib/proxy';
 import { cn } from '@/lib/utils';
 import {
@@ -13,7 +13,6 @@ import {
   SettingsChip,
   SettingsSwitch,
   type SimpleTestResult,
-  tileToneStyle,
 } from './shared';
 
 interface Props {
@@ -44,28 +43,13 @@ export function ProxyTab({
   const formatError = proxyEnabled && touched ? validateProxyUrl(proxyUrl) : null;
 
   return (
-    <div className="flex max-w-[820px] flex-col gap-4">
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
-          <span
-            style={tileToneStyle(4)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
-          >
-            <GlobeIcon size={16} />
-          </span>
-          <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">网络代理</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              访问海外模型、Notion 或 GitHub 不稳定时开启
-            </small>
-          </div>
-        </div>
-
+    <div className="flex flex-col gap-3.5">
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
         <div className="flex items-center gap-3.5 pb-3.5">
           <div className="flex-1">
-            <b className="block text-[13px] font-medium text-[var(--sp-ink)]">启用代理</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              {proxyEnabled ? '以下请求会经过代理' : '所有请求直接连接'}
+            <b className="block text-[13.5px] font-medium text-[var(--sp-ink)]">启用网络代理</b>
+            <small className="text-[12px] text-[var(--sp-ink-3)]">
+              {proxyEnabled ? '已开启' : '已关闭'}
             </small>
           </div>
           <SettingsSwitch

@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import dayjs from 'dayjs';
 import {
   PlanValidationError,

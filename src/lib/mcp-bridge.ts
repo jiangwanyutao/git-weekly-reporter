@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { fetchGitLogs, getProjectContext } from '@/lib/git';
 import { generateMcpToken, type McpStatus } from '@/lib/mcp';
 import { executeMcpTool } from '@/lib/mcp-tools';

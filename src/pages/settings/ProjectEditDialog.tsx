@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CircleAlertIcon } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { getProjectAuthors, getProjectBranches } from '@/lib/git';
 import { cn } from '@/lib/utils';
 import type { AuthorMode, BranchMode, Project } from '@/types';

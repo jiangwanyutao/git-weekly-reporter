@@ -1,22 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BotIcon,
   CheckIcon,
   ChevronRightIcon,
   CopyIcon,
+  FileCodeIcon,
   FileIcon,
   FilePlusIcon,
   FileTextIcon,
   FolderIcon,
+  InfoIcon,
   PanelRightIcon,
   SendIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { GlideHighlight } from '@/components/ui/glide-highlight';
+import { toast } from '@/components/ui/toaster';
 import { buildAgentHandoffPrompt } from '@/lib/agent-handoff';
 import { parseReportGroups } from '@/lib/agent/citations';
+import { springs } from '@/lib/motion';
 import { isWeeklyReport } from '@/lib/period-summary';
 import { PeriodReportView } from '@/components/period-report';
-import { SegmentedControl } from '@/components/ui/mellow';
 import { useMcpRuntimeStore } from '@/store/mcp-runtime';
 import { AgentReportContent } from './AgentReportCard';
 import type { AgentConversation, AppSettings, FileChange, Report } from '@/types';
@@ -132,6 +136,33 @@ export function AgentRightPanel({
   const mcpLanIp = useMcpRuntimeStore((s) => s.lanIp);
   const [copiedReport, setCopiedReport] = useState(false);
   const [copiedAgent, setCopiedAgent] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(372);
+  const [resizing, setResizing] = useState(false);
+  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+
+  const handleResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      if (overlay) return;
+      e.preventDefault();
+      dragStartRef.current = { x: e.clientX, width: panelWidth };
+      setResizing(true);
+      const onMove = (ev: MouseEvent) => {
+        if (!dragStartRef.current) return;
+        const delta = dragStartRef.current.x - ev.clientX;
+        const next = Math.min(560, Math.max(300, dragStartRef.current.width + delta));
+        setPanelWidth(next);
+      };
+      const onUp = () => {
+        dragStartRef.current = null;
+        setResizing(false);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [overlay, panelWidth],
+  );
 
   const reportItemCount = useMemo(
     () =>
@@ -158,8 +189,6 @@ export function AgentRightPanel({
     }
     return map;
   }, [conversation?.commits]);
-
-  if (!open) return null;
 
   const handleCopy = () => {
     if (!report) return;
@@ -201,46 +230,97 @@ export function AgentRightPanel({
         : '已关闭';
 
   return (
-    <>
-      {overlay && (
-        <div
-          data-agent-panel-scrim
-          onClick={onClose}
-          className="absolute inset-0 z-30 rounded-[12px] bg-[rgba(15,17,22,.28)] dark:bg-[rgba(0,0,0,.52)]"
-        />
-      )}
-      <aside
-        data-agent-right-panel
-        data-overlay={overlay ? 'true' : 'false'}
-        data-active-tab={activeTab}
-        className={cn(
-          'flex shrink-0 flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair)] bg-[var(--ag-surface)]',
-          overlay
-            ? 'absolute bottom-0 right-0 top-0 z-40 w-[min(360px,calc(100%-24px))] shadow-[var(--ag-shadow)]'
-            : 'w-[356px]',
-        )}
-      >
-      <div className="flex h-[46px] shrink-0 items-center gap-1 border-b border-[var(--ag-hair)] pl-2.5 pr-2">
-        <SegmentedControl
-          size="sm"
-          themeVariant="agent"
-          aria-label="右侧面板标签"
-          value={activeTab}
-          onValueChange={(val) => onTabChange(val as RightPanelTab)}
-          options={[
-            { value: 'report', label: '周报', itemDataAttrs: { 'data-right-tab': 'report' } },
-            { value: 'overview', label: '概况', itemDataAttrs: { 'data-right-tab': 'overview' } },
-            { value: 'files', label: '涉及改动', itemDataAttrs: { 'data-right-tab': 'files' } },
-          ]}
-        />
+    <AnimatePresence initial={false}>
+      {open && (
+        <>
+          {overlay && (
+            <motion.div
+              key="right-panel-scrim"
+              data-agent-panel-scrim
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={onClose}
+              className="absolute inset-0 z-30 rounded-[12px] bg-[var(--ag-scrim)] backdrop-blur-[1px]"
+            />
+          )}
+          <motion.aside
+            key="right-panel-sheet"
+            data-agent-right-panel
+            data-overlay={overlay ? 'true' : 'false'}
+            data-active-tab={activeTab}
+            initial={overlay ? { opacity: 0, x: 24 } : { opacity: 0, width: 0, x: 16 }}
+            animate={overlay ? { opacity: 1, x: 0 } : { opacity: 1, width: panelWidth, x: 0 }}
+            exit={overlay ? { opacity: 0, x: 24 } : { opacity: 0, width: 0, x: 16 }}
+            transition={resizing ? { duration: 0 } : springs.panel}
+            className={cn(
+              'relative flex shrink-0 flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] shadow-[var(--ag-sheet-shadow)]',
+              overlay
+                ? 'absolute bottom-0 right-0 top-0 z-40 w-[min(372px,calc(100%-24px))] shadow-[var(--ag-shadow)]'
+                : '',
+            )}
+          >
+            {/* 左侧边缘拖拽调宽手柄 */}
+            {!overlay && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整右侧面板宽度"
+                onMouseDown={handleResizeStart}
+                className={cn(
+                  'absolute bottom-2 left-0 top-2 z-20 w-1.5 cursor-col-resize rounded-full transition-colors hover:bg-[var(--ag-canopy)]/35',
+                  resizing && 'bg-[var(--ag-canopy)]/50',
+                )}
+              />
+            )}
+      <div className="flex h-[44px] shrink-0 items-center gap-1 border-b border-[var(--ag-hair)] bg-[var(--ag-surface)] px-2.5 select-none">
+        <GlideHighlight className="gap-0.5">
+          {(
+            [
+              { id: 'report', label: '周报', Icon: FileTextIcon },
+              { id: 'overview', label: '概况', Icon: InfoIcon },
+              { id: 'files', label: '涉及改动', Icon: FileCodeIcon },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-glide-item={!active ? '' : undefined}
+                data-right-tab={id}
+                aria-pressed={active}
+                onClick={() => onTabChange(id)}
+                className={cn(
+                  'relative inline-flex h-[28px] items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-[12.5px] transition-colors',
+                  active
+                    ? 'font-medium text-[var(--ag-ink-strong)]'
+                    : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink-strong)]',
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="right-panel-tab-bg"
+                    transition={springs.panel}
+                    className="absolute inset-0 rounded-[7px] bg-[var(--ag-card)] shadow-[inset_0_0_0_0.5px_var(--ag-hair-strong)]"
+                  />
+                )}
+                <Icon size={13} className="relative z-10 shrink-0 opacity-80" />
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
+        </GlideHighlight>
         <span className="flex-1" />
         <button
           type="button"
           onClick={onClose}
           aria-label="收起右侧面板"
-          className="grid h-[30px] w-[30px] place-items-center rounded-[7px] text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
+          title="收起右侧面板"
+          className="grid h-7 w-7 place-items-center rounded-[7px] text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink-strong)]"
         >
-          <PanelRightIcon size={15} />
+          <PanelRightIcon size={14} />
         </button>
       </div>
 
@@ -420,7 +500,9 @@ export function AgentRightPanel({
           </section>
         </div>
       )}
-    </aside>
-    </>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import {
   buildBackupFilename,
   computeBackupDataHash,
@@ -79,7 +79,6 @@ export function buildCurrentPersistedPayload(): PersistedPayload {
       projects: s.projects,
       settings: s.settings,
       reports: s.reports,
-      uiMode: s.uiMode,
       conversations: s.conversations,
       activeConversationId: s.activeConversationId,
     },

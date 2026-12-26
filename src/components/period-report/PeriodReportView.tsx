@@ -5,7 +5,7 @@ import {
   RefreshCwIcon,
   TriangleAlertIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
 import { Button } from '@/components/ui/button';
 import {

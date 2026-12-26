@@ -1,12 +1,8 @@
 import { useState } from 'react';
 import {
-  BotIcon,
-  CheckIcon,
+  ChevronRightIcon,
   CircleAlertIcon,
-  EyeIcon,
   LoaderCircleIcon,
-  PencilIcon,
-  PlusIcon,
   ZapIcon,
 } from '@animateicons/react/lucide';
 import { PROVIDER_PRESETS, PROVIDER_PROTOCOLS } from '@/lib/provider-config';
@@ -31,7 +27,6 @@ import {
   SETTINGS_DIALOG_CONTENT,
   SETTINGS_INPUT,
   SETTINGS_INPUT_ERR,
-  SettingsChip,
   THINKING_PROTOCOLS,
   providerTestKey,
   tileInitial,
@@ -119,246 +114,235 @@ export function ModelsTab({
     }
   };
 
-  return (
-    <div className="max-w-[1180px]">
-      <div className="mb-4 flex items-center gap-2.5 rounded-[12px] bg-[var(--sp-primary-soft)] px-4 py-3 text-[13px] text-[var(--sp-primary-ink)]">
-        <BotIcon size={16} className="shrink-0" />
-        <span className="min-w-0 truncate">
-          {activeProvider ? (
-            <>
-              在用：<b className="font-semibold">{activeProvider.name || '未命名提供商'}</b> ·{' '}
-              <span className="font-mono text-xs">{activeProvider.model || '未填写模型名'}</span>
-            </>
-          ) : (
-            '尚未选择在用提供商'
-          )}
+  const renderProviderStatus = (provider: ModelProvider) => {
+    const isRunning = testingProviderId === provider.id;
+    const rawTest = testResults[provider.id];
+    const validTest =
+      rawTest && rawTest.configKey === providerTestKey(provider, proxyUrl) ? rawTest : undefined;
+    if (isRunning) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--sp-ink-3)]">
+          <LoaderCircleIcon size={12} className="animate-spin" />
+          测试中
         </span>
-        {isDirty && (
-          <SettingsChip tone="warn" className="ml-auto shrink-0">
-            保存后生效
-          </SettingsChip>
-        )}
-      </div>
+      );
+    }
+    if (validTest?.state === 'ok') {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--sp-ok)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--sp-ok)]" />
+          正常{validTest.ms !== undefined ? ` ${validTest.ms}ms` : ''}
+        </span>
+      );
+    }
+    if (validTest?.state === 'bad') {
+      return (
+        <span title={validTest.message} className="inline-flex max-w-[140px] items-center gap-1 truncate text-[11.5px] text-[var(--sp-bad)]">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--sp-bad)]" />
+          <span className="truncate">{validTest.message}</span>
+        </span>
+      );
+    }
+    return null;
+  };
 
-      {/* 看图模型配置条：用于自动填写钉钉周报等桌面视觉定位，默认跟随当前在用模型 */}
-      <div
-        data-vision-model-bar
-        className={cn(SETTINGS_CARD, 'mb-4 flex flex-wrap items-center gap-3 px-4 py-3')}
-      >
-        <div className="flex min-w-[180px] items-center gap-2 text-[13px] text-[var(--sp-ink)]">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
-            <EyeIcon size={15} />
-          </span>
-          <div className="min-w-0">
-            <div className="font-semibold leading-tight">桌面自动化 / 看图模型</div>
-            <div className="text-[11.5px] text-[var(--sp-ink-3)]">自动填钉钉周报使用（默认优先 UIA + 本地 OCR，纯文本模型也可用，多模态模型支持红框看图兜底）</div>
+  return (
+    <div className="flex flex-col gap-5">
+      {/* 第一段：模型分配（周报生成模型 + 看图兜底模型收拢在同一张紧凑双行卡里，一屏全览） */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[12px] font-medium text-[var(--sp-ink-3)]">模型分配</h2>
+          {isDirty && <span className="text-[11.5px] text-[var(--sp-warn)]">有未保存更改</span>}
+        </div>
+
+        <div
+          data-vision-model-bar
+          className={cn(SETTINGS_CARD, 'divide-y divide-[var(--sp-line)] px-4')}
+        >
+          {/* 行 1：周报生成模型 */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-[160px] flex-1">
+              <div className="flex items-center gap-2">
+                <b className="text-[13px] font-medium text-[var(--sp-ink)]">周报生成模型</b>
+                {activeProvider && renderProviderStatus(activeProvider)}
+              </div>
+              <small className="mt-0.5 block text-[11.5px] text-[var(--sp-ink-3)]">
+                周报与对话默认模型
+              </small>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="w-[228px] max-w-full">
+                <Select
+                  size="sm"
+                  aria-label="选择周报生成模型提供商"
+                  value={activeProvider?.id ?? ''}
+                  onValueChange={(value) => onSetActive(value)}
+                  options={providers.map((p) => ({
+                    value: p.id,
+                    label: `${p.name || '未命名提供商'} · ${p.model || '未填'}`,
+                  }))}
+                />
+              </div>
+              {activeProvider && (
+                <button
+                  type="button"
+                  disabled={testingProviderId !== null}
+                  title="测试主模型连接"
+                  onClick={() => onTestProvider(activeProvider.id)}
+                  className={cn(SETTINGS_BTN, SETTINGS_BTN_SM, 'h-8 px-2.5')}
+                >
+                  <ZapIcon size={12} />
+                  测试
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 行 2：看图 / 桌面自动化兜底模型 */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-[160px] flex-1">
+              <b className="block text-[13px] font-medium text-[var(--sp-ink)]">看图兜底模型</b>
+              <small className="mt-0.5 block text-[11.5px] text-[var(--sp-ink-3)]">
+                钉钉自动填表兜底，默认跟随主模型
+              </small>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="w-[180px] max-w-full">
+                <Select
+                  size="sm"
+                  aria-label="选择看图模型提供商"
+                  placeholder="跟随主模型"
+                  value={visionSelectValue}
+                  onValueChange={(value) => {
+                    if (value === FOLLOW_ACTIVE_VALUE) onVisionProviderChange(undefined);
+                    else onVisionProviderChange(value);
+                  }}
+                  options={[
+                    {
+                      value: FOLLOW_ACTIVE_VALUE,
+                      label: `跟随主模型（${activeProvider?.name || '未设'}）`,
+                    },
+                    ...providers.map((p) => ({
+                      value: p.id,
+                      label: `${p.name || '未命名提供商'}`,
+                    })),
+                  ]}
+                />
+              </div>
+              <input
+                type="text"
+                aria-label="看图模型名覆盖"
+                value={visionModel ?? ''}
+                onChange={(e) => onVisionModelChange(e.target.value.trim() ? e.target.value : undefined)}
+                placeholder={selectedVisionProvider?.model || '覆盖模型名（可选）'}
+                className={cn(SETTINGS_INPUT, 'h-8 w-[152px] font-mono text-[11.5px]')}
+              />
+            </div>
           </div>
         </div>
-        <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
-          <Select
-            size="lg"
-            aria-label="选择看图模型提供商"
-            placeholder="跟随当前在用模型"
-            className="w-[240px] max-w-full flex-1"
-            value={visionSelectValue}
-            onValueChange={(value) => {
-              if (value === FOLLOW_ACTIVE_VALUE) {
-                onVisionProviderChange(undefined);
-              } else {
-                onVisionProviderChange(value);
-              }
-            }}
-            options={[
-              {
-                value: FOLLOW_ACTIVE_VALUE,
-                label: `跟随当前在用模型（${activeProvider ? `${activeProvider.name} · ${activeProvider.model || '未填'}` : '未设置'}）`,
-              },
-              ...providers.map((p) => ({
-                value: p.id,
-                label: `${p.name || '未命名提供商'} · ${p.model || '未填写模型名'}`,
-              })),
-            ]}
-          />
-          <input
-            type="text"
-            aria-label="看图模型名覆盖"
-            value={visionModel ?? ''}
-            onChange={(e) => onVisionModelChange(e.target.value.trim() ? e.target.value : undefined)}
-            placeholder={
-              selectedVisionProvider?.model
-                ? `默认模型：${selectedVisionProvider.model}`
-                : '可选：覆盖看图模型名'
-            }
-            className={cn(SETTINGS_INPUT, 'w-[220px] max-w-full font-mono text-xs')}
-          />
-        </div>
-      </div>
+      </section>
 
-      {/* 正方形卡片网格（窄内容区自动降为 210px 最小宽并取消强制正方形高度） */}
-      <div className="sp-models-grid grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-        {providers.map((provider) => {
-          const isActive = provider.id === activeProviderId;
-          const isRunning = testingProviderId === provider.id;
-          const rawTest = testResults[provider.id];
-          const validTest =
-            rawTest && rawTest.configKey === providerTestKey(provider, proxyUrl) ? rawTest : undefined;
-          const tone = toneIndex(provider.id || provider.name);
-          const displayName = provider.name.trim() || '未命名提供商';
+      {/* 第二段：已配置提供商（完整双列整齐网格，点击卡片打开右侧抽屉编辑） */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[12px] font-medium text-[var(--sp-ink-3)]">
+          已配置提供商 · {providers.length}
+        </h2>
 
-          return (
-            <div
-              key={provider.id}
-              data-provider-card={provider.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`编辑${displayName}`}
-              onClick={() => onOpenProvider(provider.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onOpenProvider(provider.id);
-                }
-              }}
-              className={cn(
-                SETTINGS_CARD,
-                'sp-model-card relative flex aspect-square min-h-0 cursor-pointer flex-col overflow-hidden p-[18px] text-left transition-all hover:-translate-y-0.5 hover:border-[var(--sp-line-2)] hover:shadow-[0_2px_4px_rgb(40_30_120/0.06),0_12px_28px_rgb(40_30_120/0.1)] focus-visible:outline-none focus-visible:shadow-[var(--sp-ring)]',
-                isActive &&
-                  'border-2 border-[var(--sp-primary)] p-[17px] shadow-[var(--sp-ring),var(--sp-shadow)] hover:border-[var(--sp-primary)]',
-              )}
-            >
-              <div className="flex items-start justify-between gap-2">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {providers.map((provider) => {
+            const isActive = provider.id === activeProviderId;
+            const tone = toneIndex(provider.id || provider.name);
+            const displayName = provider.name.trim() || '未命名提供商';
+            const subtitle = [
+              provider.model || '未填模型',
+              protocolLabel(provider.protocol),
+              provider.disableThinking && THINKING_PROTOCOLS.includes(provider.protocol) ? '关思考' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            return (
+              <div
+                key={provider.id}
+                data-provider-card={provider.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`编辑${displayName}`}
+                onClick={() => onOpenProvider(provider.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenProvider(provider.id);
+                  }
+                }}
+                className={cn(
+                  SETTINGS_CARD,
+                  'group/prov flex h-[64px] cursor-pointer items-center gap-3 px-3.5 text-left transition-colors hover:border-[var(--sp-line-2)] hover:bg-[var(--sp-surface-2)]/60 focus-visible:outline-none focus-visible:shadow-[var(--sp-ring)]',
+                  isActive && 'bg-[var(--sp-surface-2)]/50',
+                )}
+              >
                 <span
                   style={tileToneStyle(tone)}
-                  className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[13px] text-[17px] font-bold"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] text-[12.5px] font-semibold"
                 >
                   {tileInitial(displayName)}
                 </span>
-                {isActive ? (
-                  <SettingsChip tone="solid">
-                    <CheckIcon size={12} />
-                    在用
-                  </SettingsChip>
-                ) : provider.builtin ? (
-                  <SettingsChip>内置</SettingsChip>
-                ) : null}
-              </div>
 
-              <h3
-                title={displayName}
-                className="mt-4 truncate text-base font-semibold tracking-[-0.01em] text-[var(--sp-ink)]"
-              >
-                {displayName}
-              </h3>
-              <div
-                title={provider.model || undefined}
-                className="mt-0.5 truncate font-mono text-xs text-[var(--sp-ink-2)]"
-              >
-                {provider.model || '未填写模型名'}
-              </div>
-              <div className="mt-0.5 truncate text-xs text-[var(--sp-ink-3)]">
-                {protocolLabel(provider.protocol)}
-                {provider.disableThinking && THINKING_PROTOCOLS.includes(provider.protocol)
-                  ? ' · 已关闭思考'
-                  : ''}
-              </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <b title={displayName} className="truncate text-[13px] font-semibold text-[var(--sp-ink)]">
+                      {displayName}
+                    </b>
+                    {renderProviderStatus(provider)}
+                  </div>
+                  <small title={subtitle} className="mt-0.5 block truncate text-[11.5px] text-[var(--sp-ink-3)]">
+                    {subtitle}
+                  </small>
+                </div>
 
-              <div className="mt-auto flex min-w-0 flex-col gap-2.5 pt-2">
-                {isRunning ? (
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--sp-primary-ink)]">
-                    <LoaderCircleIcon size={13} className="shrink-0 animate-spin" />
-                    <span className="truncate">测试中…</span>
-                  </span>
-                ) : validTest?.state === 'ok' ? (
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--sp-ok)]">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--sp-ok)]" />
-                    <span className="truncate">
-                      连接正常{validTest.ms !== undefined ? ` · ${validTest.ms}ms` : ''}
-                    </span>
-                  </span>
-                ) : validTest?.state === 'bad' ? (
-                  <span
-                    title={validTest.message}
-                    className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--sp-bad)]"
-                  >
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--sp-bad)]" />
-                    <span className="truncate">{validTest.message}</span>
-                  </span>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--sp-ink-3)]">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--sp-line-2)]" />
-                    <span className="truncate">未测试</span>
-                  </span>
-                )}
-
-                <div className="flex gap-1.5">
+                <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     disabled={testingProviderId !== null}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onTestProvider(provider.id);
-                    }}
-                    className={cn(SETTINGS_BTN, SETTINGS_BTN_SM, 'flex-1')}
+                    title="测试连接"
+                    aria-label={`测试${displayName}`}
+                    onClick={() => onTestProvider(provider.id)}
+                    className="grid h-7 w-7 place-items-center rounded-[7px] text-[var(--sp-ink-3)] opacity-0 transition-all hover:bg-[var(--sp-sunken)] hover:text-[var(--sp-ink)] group-hover/prov:opacity-100 focus-visible:opacity-100 disabled:opacity-40"
                   >
                     <ZapIcon size={13} />
-                    测试
                   </button>
                   {isActive ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenProvider(provider.id);
-                      }}
-                      className={cn(SETTINGS_BTN, SETTINGS_BTN_SM, 'flex-1')}
-                    >
-                      <PencilIcon size={13} />
-                      编辑
-                    </button>
+                    <span className="inline-flex h-[26px] items-center gap-1.5 px-1.5 text-[11.5px] font-medium text-[var(--sp-ok)]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--sp-ok)]" />
+                      在用
+                    </span>
                   ) : (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSetActive(provider.id);
-                      }}
-                      className={cn(SETTINGS_BTN, SETTINGS_BTN_SM, 'flex-1')}
+                      onClick={() => onSetActive(provider.id)}
+                      className={cn(SETTINGS_BTN, SETTINGS_BTN_SM, 'h-[26px] px-2.5 text-[11.5px]')}
                     >
-                      <CheckIcon size={13} />
-                      设为在用
+                      使用
                     </button>
                   )}
+                  <ChevronRightIcon size={13} className="text-[var(--sp-ink-3)] opacity-45" />
                 </div>
               </div>
-            </div>
-          );
-        })}
-
-        {/* 虚线添加提供商方块 */}
-        <button
-          type="button"
-          data-add-provider-card
-          onClick={() => onPresetOpenChange(true)}
-          className="sp-model-card flex aspect-square min-h-0 flex-col items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-[var(--sp-line-2)] bg-transparent text-[var(--sp-ink-2)] transition-colors hover:border-[var(--sp-primary)] hover:bg-[var(--sp-primary-soft)] hover:text-[var(--sp-primary-ink)]"
-        >
-          <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
-            <PlusIcon size={18} />
-          </span>
-          <b className="text-[13px] font-semibold">添加提供商</b>
-          <small className="text-xs text-[var(--sp-ink-3)]">从预设选择或自定义</small>
-        </button>
-      </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 选择预设对话框 */}
       <Dialog open={presetOpen} onOpenChange={onPresetOpenChange}>
-        <DialogContent className={cn('sm:max-w-[680px]', SETTINGS_DIALOG_CONTENT)}>
+        <DialogContent className={cn('sm:max-w-[580px]', SETTINGS_DIALOG_CONTENT)}>
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold text-[var(--sp-ink)]">添加提供商</DialogTitle>
-            <DialogDescription className="text-[13px] text-[var(--sp-ink-3)]">
-              选一个预设，之后在右侧填写 API Key 和模型
+            <DialogTitle className="text-[15px] font-semibold text-[var(--sp-ink)]">添加提供商</DialogTitle>
+            <DialogDescription className="text-[12.5px] text-[var(--sp-ink-3)]">
+              选一个预设，之后在右侧抽屉填写 API Key 和模型
             </DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-2.5 py-2">
+          <div className="grid grid-cols-2 gap-2 py-1 sm:grid-cols-3">
             {PROVIDER_PRESETS.map((preset, index) => (
               <button
                 key={preset.id}
@@ -367,15 +351,15 @@ export function ModelsTab({
                   onPresetOpenChange(false);
                   onSelectPreset(preset.id);
                 }}
-                className="flex flex-col items-start gap-2 rounded-[12px] border border-[var(--sp-line-2)] bg-[var(--sp-surface)] p-3.5 text-left transition-colors hover:border-[var(--sp-primary)] hover:bg-[var(--sp-primary-soft)]"
+                className="flex flex-col items-start gap-1.5 rounded-[10px] border border-[var(--sp-line)] bg-[var(--sp-surface)] p-3 text-left transition-colors hover:border-[var(--sp-line-2)] hover:bg-[var(--sp-surface-2)]"
               >
                 <span
                   style={tileToneStyle(index)}
-                  className="grid h-8 w-8 place-items-center rounded-[9px] text-[13px] font-bold"
+                  className="grid h-7 w-7 place-items-center rounded-[7px] text-[12px] font-semibold"
                 >
                   {tileInitial(preset.name)}
                 </span>
-                <b className="text-[13px] font-semibold text-[var(--sp-ink)]">{preset.name}</b>
+                <b className="text-[12.5px] font-semibold text-[var(--sp-ink)]">{preset.name}</b>
                 <small className="text-[11.5px] text-[var(--sp-ink-3)]">
                   {PRESET_NOTES[preset.id] ?? preset.protocol}
                 </small>
@@ -401,20 +385,17 @@ export function ModelsTab({
           }
         }}
       >
-        <DialogContent className={cn('sm:max-w-[680px]', SETTINGS_DIALOG_CONTENT)}>
+        <DialogContent className={cn('sm:max-w-[620px]', SETTINGS_DIALOG_CONTENT)}>
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold text-[var(--sp-ink)]">导入模型提供商</DialogTitle>
-            <DialogDescription className="text-[13px] text-[var(--sp-ink-3)]">
-              粘贴本应用供应商、CC Switch 单供应商或 OpenCode V1 配置 JSON，导入到待保存配置
+            <DialogTitle className="text-[15px] font-semibold text-[var(--sp-ink)]">导入模型提供商</DialogTitle>
+            <DialogDescription className="text-[12.5px] text-[var(--sp-ink-3)]">
+              粘贴本应用供应商、CC Switch 单供应商或 OpenCode V1 配置 JSON
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2 py-1">
-            <label htmlFor="provider-import-json" className="text-[13px] font-medium text-[var(--sp-ink)]">
-              配置 JSON
-            </label>
             <textarea
               id="provider-import-json"
-              rows={9}
+              rows={8}
               spellCheck={false}
               autoComplete="off"
               value={importText}
@@ -429,14 +410,10 @@ export function ModelsTab({
                 importError && SETTINGS_INPUT_ERR,
               )}
             />
-            {importError ? (
+            {importError && (
               <span role="alert" className="flex items-start gap-1.5 text-xs text-[var(--sp-bad)]">
                 <CircleAlertIcon size={14} className="mt-0.5 shrink-0" />
                 {importError}
-              </span>
-            ) : (
-              <span className="text-xs text-[var(--sp-ink-3)]">
-                导入会追加到提供商列表并选中首项，现有配置保留；不支持 V2 或任意 npm SDK
               </span>
             )}
           </div>

@@ -7,7 +7,8 @@ import {
   TrashIcon,
   TriangleAlertIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { GlideHighlight } from '@/components/ui/glide-highlight';
+import { toast } from '@/components/ui/toaster';
 import {
   CUSTOM_TEMPLATE_ID,
   DEFAULT_TEMPLATE_ID,
@@ -226,52 +227,59 @@ export function PromptsTab({
       <button
         key={item.id}
         type="button"
+        data-glide-item={!active ? '' : undefined}
         data-template-item={item.id}
         onClick={() => handleSelectItem(item.id)}
         className={cn(
-          'flex w-full flex-col gap-[3px] rounded-[10px] border border-transparent px-3 py-[11px] text-left transition-colors',
+          'relative z-10 flex w-full shrink-0 flex-col gap-0.5 rounded-[8px] px-2.5 py-2 text-left transition-colors',
           active
-            ? 'border-[color-mix(in_srgb,var(--sp-primary)_35%,transparent)] bg-[var(--sp-primary-soft)]'
-            : 'hover:bg-[var(--sp-surface-2)]',
+            ? 'bg-[var(--ag-selected)]'
+            : '',
         )}
       >
-        <span className="flex items-center gap-2">
-          <b className={cn('min-w-0 flex-1 truncate text-[13px] font-semibold', active ? 'text-[var(--sp-primary-ink)]' : 'text-[var(--sp-ink)]')}>
+        <span className="flex items-center gap-1.5">
+          <b className={cn('min-w-0 flex-1 truncate text-[12.5px] font-medium', active ? 'text-[var(--ag-ink-strong)]' : 'text-[var(--ag-ink)]')}>
             {item.name}
           </b>
-          {current && <SettingsChip tone="ok"><CheckIcon size={11} />当前</SettingsChip>}
+          {current && <CheckIcon size={13} className="shrink-0 text-[var(--ag-sky)]" />}
         </span>
-        <small className="line-clamp-2 text-xs text-[var(--sp-ink-3)]">{item.description || '没有说明'}</small>
+        <small className="line-clamp-1 text-[11.5px] text-[var(--ag-ink3)]">{item.description || '没有说明'}</small>
       </button>
     );
   };
 
   return (
-    <div className="sp-prompts-layout grid max-w-[1180px] grid-cols-[320px_minmax(0,1fr)] items-start gap-4">
-      <div className={cn(SETTINGS_CARD, 'sp-prompts-list sticky top-0 p-2')}>
-        <div className="flex justify-between px-2.5 pb-1.5 pt-2.5 text-[11px] font-medium text-[var(--sp-ink-3)]">
-          <span>内置模板</span>
-          <span>{builtinItems.length}</span>
-        </div>
-        <div className="flex flex-col gap-0.5">{builtinItems.map(renderListItem)}</div>
-
-        <div className="mt-1 flex justify-between px-2.5 pb-1.5 pt-2.5 text-[11px] font-medium text-[var(--sp-ink-3)]">
-          <span>我的模板</span>
-          <span>{myItems.length}</span>
-        </div>
-        {myItems.length > 0 ? (
-          <div className="flex flex-col gap-0.5">{myItems.map(renderListItem)}</div>
-        ) : (
-          <div className="px-2.5 pb-3 pt-1.5 text-xs text-[var(--sp-ink-3)]">
-            还没有自建模板，点右上角「新建模板」
+    <div className="sp-prompts-layout grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)] gap-3.5 overflow-hidden">
+      <div className={cn(SETTINGS_CARD, 'sp-prompts-list flex min-h-0 flex-col overflow-hidden p-1.5')}>
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <div className="flex justify-between px-2.5 pb-1 pt-1.5 text-[11px] font-medium text-[var(--ag-ink3)]">
+            <span>内置模板</span>
+            <span className="tabular-nums">{builtinItems.length}</span>
           </div>
-        )}
+          <GlideHighlight vertical className="gap-0.5">
+            {builtinItems.map(renderListItem)}
+          </GlideHighlight>
+
+          <div className="mt-2 flex justify-between px-2.5 pb-1 pt-1.5 text-[11px] font-medium text-[var(--ag-ink3)]">
+            <span>我的模板</span>
+            <span className="tabular-nums">{myItems.length}</span>
+          </div>
+          {myItems.length > 0 ? (
+            <GlideHighlight vertical className="gap-0.5">
+              {myItems.map(renderListItem)}
+            </GlideHighlight>
+          ) : (
+            <div className="px-2.5 pb-3 pt-1 text-[12px] text-[var(--ag-ink3)]">
+              还没有自建模板，点右上角「新建模板」
+            </div>
+          )}
+        </div>
       </div>
 
-      <section data-template-detail className={cn(SETTINGS_CARD, 'sp-prompt-detail flex min-h-[560px] flex-col px-6 py-[22px]')}>
-        <div className="sp-prompt-detail-head flex items-start gap-3 border-b border-[var(--sp-line)] pb-4">
+      <section data-template-detail className={cn(SETTINGS_CARD, 'sp-prompt-detail flex min-h-0 flex-col overflow-hidden px-5 py-4')}>
+        <div className="sp-prompt-detail-head flex shrink-0 items-start gap-3 border-b border-[var(--sp-line)] pb-3">
           <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-[-0.01em] text-[var(--sp-ink)]">
+            <h2 className="flex flex-wrap items-center gap-2 text-[15px] font-semibold tracking-[-0.01em] text-[var(--sp-ink)]">
               <span>{selectedTemplate.name}</span>
               <SettingsChip tone={selectedTemplate.kind === 'builtin' ? 'default' : selectedTemplate.kind === 'user' ? 'pri' : 'warn'}>
                 {selectedTemplate.kind === 'builtin' ? '内置' : selectedTemplate.kind === 'user' ? '我的模板' : '未保存修改'}
@@ -279,7 +287,7 @@ export function PromptsTab({
               {isCurrent && <SettingsChip tone="ok"><CheckIcon size={11} />当前使用</SettingsChip>}
               {editing && <SettingsChip tone="warn">编辑中</SettingsChip>}
             </h2>
-            <p className="mt-1 text-[13px] text-[var(--sp-ink-3)]">{selectedTemplate.description || '没有说明'}</p>
+            <p className="mt-0.5 text-[12px] text-[var(--sp-ink-3)]">{selectedTemplate.description || '没有说明'}</p>
           </div>
 
           <div className="sp-prompt-detail-acts ml-auto flex shrink-0 items-center gap-1.5">
@@ -357,7 +365,7 @@ export function PromptsTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3.5 py-3 text-xs text-[var(--sp-ink-3)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 py-2.5 text-xs text-[var(--sp-ink-3)]">
           <span>约 {activeContent.length} 字</span>
           {hasCommits ? (
             <SettingsChip tone="ok"><CheckIcon size={11} />包含 {'{{commits}}'}</SettingsChip>
@@ -374,17 +382,17 @@ export function PromptsTab({
               autoFocus
               value={editBuffer}
               onChange={(e) => setEditBuffer(e.target.value)}
-              className={cn(SETTINGS_INPUT, 'min-h-[460px] flex-1 resize-y py-3 font-mono text-[12.5px] leading-relaxed')}
+              className={cn(SETTINGS_INPUT, 'min-h-0 flex-1 resize-none overflow-y-auto py-3 font-mono text-[12.5px] leading-relaxed')}
             />
             {!hasCommits && (
-              <div className="mt-2.5 flex items-start gap-2 rounded-[10px] bg-[var(--sp-warn-soft)] px-3 py-2.5 text-xs text-[var(--sp-warn)]">
+              <div className="mt-2.5 flex shrink-0 items-start gap-2 rounded-[10px] bg-[var(--sp-warn-soft)] px-3 py-2 text-xs text-[var(--sp-warn)]">
                 <TriangleAlertIcon size={15} className="mt-0.5 shrink-0" />
                 <span>内容里没有 {'{{commits}}'}，生成时提交记录不会传给模型。</span>
               </div>
             )}
           </>
         ) : (
-          <div className="max-h-[600px] flex-1 overflow-auto whitespace-pre-wrap rounded-[12px] border border-[var(--sp-line)] bg-[var(--sp-surface-2)] px-5 py-[18px] text-[13px] leading-[1.75] text-[var(--sp-ink)]">
+          <div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-[var(--sp-line)] bg-[var(--sp-surface-2)] px-4 py-3.5 text-[12.5px] leading-[1.7] text-[var(--sp-ink)]">
             {renderHighlightedContent(selectedTemplate.content)}
           </div>
         )}

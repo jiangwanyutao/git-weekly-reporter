@@ -1,5 +1,5 @@
 import type { PromptTemplate } from '@/store/prompt-templates';
-import type { InlineCitationInfo, UiMode } from './agent';
+import type { InlineCitationInfo } from './agent';
 
 export type {
   AgentConversation,
@@ -18,7 +18,6 @@ export type {
   ThinkingLevel,
   ThoughtStepItem,
   ToolCallBlock,
-  UiMode,
 } from './agent';
 
 // 分支抓取范围：当前分支 / 全部分支 / 指定分支
@@ -141,5 +140,4 @@ export interface AppSettings {
   proxyUrl: string; // 代理地址，默认 Clash Verge 的 http://127.0.0.1:7897
   mcp: McpSettings; // 对外 HTTP MCP 服务配置
   backup: BackupSettings; // 本地数据备份与自动备份配置
-  defaultMode?: UiMode; // 启动时默认进入的界面模式
 }

@@ -262,9 +262,9 @@ test('prepareRestoredState 恢复时完整经过现有迁移函数（清理旧�
     };
   });
 
-  // 确认迁移生效：补齐了 backup / mcp / defaultMode，清理了遗留字段
+  // 确认迁移生效：补齐了 backup / mcp，清理了遗留字段
   assert.deepEqual(restoredState.settings.backup, DEFAULT_BACKUP_SETTINGS);
-  assert.equal(restoredState.settings.defaultMode, 'classic');
+  assert.equal('defaultMode' in restoredState.settings, false);
   assert.equal('computer' in restoredState.settings, false);
   assert.equal(restoredState.settings.proxyEnabled, true);
   assert.equal(restoredState.reports.length, 1);

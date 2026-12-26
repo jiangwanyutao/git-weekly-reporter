@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { useAppStore } from '@/store';
 import { findUpdate, installUpdate, type FoundUpdate } from '@/lib/updater';
@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { DownloadIcon, RefreshCwIcon, CircleCheckIcon, CircleXIcon } from '@animateicons/react/lucide';
 
 type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error';
@@ -261,8 +261,21 @@ export function useUpdateDialog() {
     </Dialog>
   );
 
+  const openWithUpdate = useCallback((found: FoundUpdate) => {
+    setState({
+      status: 'available',
+      found,
+      progress: 0,
+      downloadedSize: 0,
+      totalSize: 0,
+      error: null,
+    });
+    setOpen(true);
+  }, []);
+
   return {
     checkForUpdate,
+    openWithUpdate,
     updateDialog,
   };
 }

@@ -1,9 +1,6 @@
 import type { CommitLog } from './index.ts';
 
-// 界面模式：经典模式 / Agent 模式
-export type UiMode = 'classic' | 'agent';
-
-// 思考强度（Agent 模式 Model Selector）
+// 思考强度（Model Selector）
 export type ThinkingLevel = 'off' | 'low' | 'high';
 
 // 单条周报的提交引用信息
@@ -165,6 +162,7 @@ export interface ContextTokenEstimate {
 export interface AgentConversation {
   id: string;
   title: string;
+  pinned?: boolean;
   createdAt: number;
   updatedAt: number;
   status: ConversationStatus;

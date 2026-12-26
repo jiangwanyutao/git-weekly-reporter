@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { LoaderCircleIcon } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { LoaderCircleIcon, SearchIcon, XIcon } from '@animateicons/react/lucide';
+import { GlideHighlight } from '@/components/ui/glide-highlight';
+import { toast } from '@/components/ui/toaster';
 import { useAddProjects } from '@/components/AddProjectsDialog';
 import {
   Dialog,
@@ -64,18 +64,20 @@ function previewThemeOnDocument(theme: 'light' | 'dark' | 'system') {
   document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && prefersDark));
 }
 
-export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' } = {}) {
-  const isAgentEmbed = embeddedMode === 'agent';
-  const visibleTabs = useMemo(
-    () => ALL_SETTINGS_TABS.filter((t) => isAgentEmbed || !t.agentOnly),
-    [isAgentEmbed],
-  );
-  const navigate = useNavigate();
+export default function SettingsPage({
+  onClose,
+  initialTab,
+}: {
+  onClose?: () => void;
+  initialTab?: SettingsTabId;
+} = {}) {
+  const visibleTabs = ALL_SETTINGS_TABS;
   const { settings, updateSettings, projects, updateProject, removeProject, restoreProject } = useAppStore();
   const { pendingLeaveTo, pendingUpdateCheck, setDirtySections, clearLeaveRequest, consumeUpdateCheck } =
     useSettingsGuardStore();
 
-  const [tab, setTab] = useState<SettingsTabId>('projects');
+  const [tab, setTab] = useState<SettingsTabId>(initialTab ?? 'projects');
+  const [navSearch, setNavSearch] = useState('');
   const [localSettings, setLocalSettings] = useState(settings);
   const [mcpPortText, setMcpPortText] = useState(() => String(settings.mcp.port));
   const [mcpClient, setMcpClient] = useState<McpClientId>('claude');
@@ -404,6 +406,17 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
     return `v${actions.version || __APP_VERSION__}`;
   };
 
+  const filteredTabs = useMemo(() => {
+    const q = navSearch.trim().toLowerCase();
+    if (!q) return visibleTabs;
+    return visibleTabs.filter(
+      (t) =>
+        t.label.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q),
+    );
+  }, [visibleTabs, navSearch]);
+
   const currentTabDef = visibleTabs.find((t) => t.id === tab) ?? visibleTabs[0];
   const drawerProvider = localSettings.providers.find((p) => p.id === drawerProviderId) ?? null;
 
@@ -412,102 +425,179 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
       data-settings-page
       className="relative flex h-full min-w-0 overflow-hidden bg-[var(--sp-bg)] text-[var(--sp-ink)]"
     >
-      {/* 左侧竖排分区导航：经典 7 项与 Agent 9 项全尺寸一次性可见，零横向滚动 */}
+      {/* 左侧竖排分区导航：1:1 对齐 Kettu 柔和浅灰底 + 滑行高亮 + 柔和选中块 */}
       <nav
         role="tablist"
         aria-orientation="vertical"
         aria-label="系统配置分区"
-        className={cn(
-          'flex shrink-0 flex-col gap-0.5 overflow-y-auto overflow-x-hidden border-r border-[var(--sp-line)] bg-[var(--sp-surface-2)]',
-          isAgentEmbed
-            ? 'w-[184px] p-3 max-[1119px]:w-[172px] max-[1119px]:p-2.5'
-            : 'w-[196px] px-2.5 py-4 max-[1119px]:w-[176px] max-[1119px]:px-2 max-[1119px]:py-3',
-        )}
+        className="flex w-[228px] shrink-0 flex-col gap-1 overflow-y-auto overflow-x-hidden bg-[var(--ag-sunken)] px-3 pb-3 pt-4 max-[960px]:w-[192px]"
       >
-        {visibleTabs.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          const meta = tabMeta(item.id);
-          return (
+        <div className="px-2 pb-2 text-[14px] font-semibold tracking-[-0.01em] text-[var(--ag-ink-strong)]">
+          设置
+        </div>
+
+        <div className="mb-2 flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] px-2.5 text-[var(--ag-ink3)] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-shadow focus-within:border-[var(--ag-hair-strong)] focus-within:shadow-[var(--sp-ring)]">
+          <SearchIcon size={13} className="shrink-0" />
+          <input
+            type="text"
+            value={navSearch}
+            onChange={(e) => setNavSearch(e.target.value)}
+            placeholder="搜索设置"
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--ag-ink-strong)] outline-none placeholder:text-[var(--ag-ink3)]"
+          />
+          {navSearch && (
             <button
-              key={item.id}
               type="button"
-              role="tab"
-              data-settings-tab={item.id}
-              aria-selected={active}
-              title={`${item.label} · ${meta}`}
-              onClick={() => switchTab(item.id)}
-              className={cn(
-                'relative flex h-9 w-full shrink-0 items-center gap-2 whitespace-nowrap rounded-[9px] px-2.5 text-left text-[13px] font-medium transition-colors max-[1119px]:gap-1.5 max-[1119px]:px-2 max-[1119px]:text-[12.5px]',
-                active
-                  ? 'bg-[var(--sp-primary-soft)] font-semibold text-[var(--sp-primary-ink)]'
-                  : 'text-[var(--sp-ink-2)] hover:bg-[var(--sp-surface)] hover:text-[var(--sp-ink)]',
-              )}
+              aria-label="清空搜索"
+              onClick={() => setNavSearch('')}
+              className="grid h-4 w-4 place-items-center rounded text-[var(--ag-ink3)] hover:text-[var(--ag-ink-strong)]"
             >
-              <Icon size={15} className="shrink-0" />
-              <span className="min-w-0 truncate">{item.label}</span>
-              <span
-                data-tab-meta
-                className={cn(
-                  'ml-auto max-w-[68px] shrink-0 truncate text-[11px] font-medium tabular-nums',
-                  active ? 'text-[var(--sp-primary-ink)]' : 'text-[var(--sp-ink-3)]',
-                )}
-              >
-                {meta}
-              </span>
-              {dirtyMap[item.id] && (
-                <span data-tab-dirty title="有未保存的更改" className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--sp-warn)]" />
-              )}
+              <XIcon size={11} />
             </button>
-          );
-        })}
+          )}
+        </div>
+
+        <GlideHighlight vertical className="gap-0.5">
+          {filteredTabs.map((item, idx) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            const meta = tabMeta(item.id);
+            const showGroupTitle = !navSearch.trim() && (idx === 0 || filteredTabs[idx - 1].group !== item.group);
+            return (
+              <div key={item.id} className="flex flex-col">
+                {showGroupTitle && (
+                  <div
+                    className={cn(
+                      'px-2.5 pb-1 text-[11px] font-medium tracking-[0.01em] text-[var(--ag-ink3)]',
+                      idx === 0 ? 'pt-0.5' : 'mt-3 pt-1',
+                    )}
+                  >
+                    {item.group}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  role="tab"
+                  data-glide-item={!active ? '' : undefined}
+                  data-settings-tab={item.id}
+                  aria-selected={active}
+                  title={`${item.label} · ${meta}`}
+                  onClick={() => switchTab(item.id)}
+                  className={cn(
+                    'relative z-10 flex h-[31px] w-full shrink-0 items-center gap-2.5 whitespace-nowrap rounded-[8px] px-2.5 text-left text-[12.5px] transition-colors',
+                    active
+                      ? 'bg-[var(--ag-selected)] font-medium text-[var(--ag-ink-strong)]'
+                      : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink-strong)]',
+                  )}
+                >
+                  <Icon size={14} className="shrink-0 opacity-80" />
+                  <span className="min-w-0 truncate">{item.label}</span>
+                  <span
+                    data-tab-meta
+                    className={cn(
+                      'ml-auto max-w-[68px] shrink-0 truncate text-[11px] tabular-nums',
+                      active ? 'text-[var(--ag-ink2)]' : 'text-[var(--ag-ink3)]',
+                    )}
+                  >
+                    {meta}
+                  </span>
+                  {dirtyMap[item.id] && (
+                    <span data-tab-dirty title="有未保存的更改" className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--ag-canopy)]" />
+                  )}
+                </button>
+              </div>
+            );
+          })}
+          {filteredTabs.length === 0 && (
+            <div className="px-2.5 py-6 text-center text-xs text-[var(--ag-ink3)]">
+              没有匹配的设置项
+            </div>
+          )}
+        </GlideHighlight>
       </nav>
 
-      {/* 右侧内容区（含页头、可滚动正文与相对居中的悬浮保存条） */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header
+      {/* 右侧内容区：1:1 对齐 Kettu 纯白通透画布（无顶栏横线割裂） */}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--ag-surface)]">
+        {onClose && (
+          <button
+            type="button"
+            data-settings-close
+            aria-label="关闭设置"
+            title="关闭设置 (Esc)"
+            onClick={onClose}
+            className="absolute right-4 top-3.5 z-20 grid h-7 w-7 place-items-center rounded-[7px] text-[var(--ag-ink3)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink-strong)]"
+          >
+            <XIcon size={15} />
+          </button>
+        )}
+
+        {/* 顶部固定页头：全部分区共享，不随下方列表滚动 */}
+        <div
           className={cn(
-            'flex shrink-0 flex-wrap items-start gap-x-4 gap-y-2 border-b border-[var(--sp-line)] bg-[var(--sp-bg)]',
-            isAgentEmbed
-              ? 'px-6 pb-3.5 pt-[18px] max-[1119px]:px-5 max-[1119px]:py-3.5'
-              : 'px-8 pb-3.5 pt-[22px] max-[1119px]:px-5 max-[1119px]:py-3.5',
+            'shrink-0 bg-[var(--ag-surface)] pt-6',
+            tab === 'prompts' ? 'px-7 pb-3.5' : 'px-9 pb-4',
           )}
         >
-          <div className="min-w-[220px] flex-1">
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--sp-ink)]">系统配置</h1>
-            <p className="mt-0.5 text-[12.5px] text-[var(--sp-ink-3)]">{currentTabDef.subtitle}</p>
-          </div>
-          <div data-head-actions className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
-            <SettingsHeaderActions
-              tab={tab}
-              scanning={scanning}
-              notionRunning={actions.notionTest?.state === 'run'}
-              proxyEnabled={localSettings.proxyEnabled}
-              proxyRunning={actions.proxyTest?.state === 'run'}
-              mcpCopyDisabled={!settings.mcp.enabled || !settings.mcp.token}
-              backupBusy={backupBusy}
-              updateState={actions.updateState.state}
-              onAddProjects={addProjects}
-              onOpenImport={() => setImportOpen(true)}
-              onOpenPreset={() => setPresetOpen(true)}
-              onNewTemplate={() => setNewTplRequestId((n) => n + 1)}
-              onVerifyNotion={actions.handleVerifyNotion}
-              onTestProxy={actions.handleTestProxy}
-              onCopyMcp={handleCopyMcpSnippet}
-              onBackupNow={() => setBackupActionSignal((prev) => ({ type: 'backup-now', seq: (prev?.seq ?? 0) + 1 }))}
-              onImportBackup={() => setBackupActionSignal((prev) => ({ type: 'import', seq: (prev?.seq ?? 0) + 1 }))}
-              onCheckUpdate={actions.handleCheckUpdate}
-            />
-          </div>
-        </header>
+          <header
+            className={cn(
+              'mx-auto flex w-full flex-wrap items-end justify-between gap-4 pr-8',
+              tab === 'prompts' ? 'max-w-[920px]' : 'max-w-[760px]',
+            )}
+          >
+            <div className="min-w-[200px] flex-1">
+              <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ag-ink-strong)]">
+                {currentTabDef.label}
+              </h1>
+              <p className="mt-1 text-[12.5px] text-[var(--ag-ink2)]">{currentTabDef.subtitle}</p>
+            </div>
+            <div data-head-actions className="flex shrink-0 flex-wrap items-center gap-2">
+              <SettingsHeaderActions
+                tab={tab}
+                scanning={scanning}
+                notionRunning={actions.notionTest?.state === 'run'}
+                proxyEnabled={localSettings.proxyEnabled}
+                proxyRunning={actions.proxyTest?.state === 'run'}
+                mcpCopyDisabled={!settings.mcp.enabled || !settings.mcp.token}
+                backupBusy={backupBusy}
+                updateState={actions.updateState.state}
+                onAddProjects={addProjects}
+                onOpenImport={() => setImportOpen(true)}
+                onOpenPreset={() => setPresetOpen(true)}
+                onNewTemplate={() => setNewTplRequestId((n) => n + 1)}
+                onVerifyNotion={actions.handleVerifyNotion}
+                onTestProxy={actions.handleTestProxy}
+                onCopyMcp={handleCopyMcpSnippet}
+                onBackupNow={() => setBackupActionSignal((prev) => ({ type: 'backup-now', seq: (prev?.seq ?? 0) + 1 }))}
+                onImportBackup={() => setBackupActionSignal((prev) => ({ type: 'import', seq: (prev?.seq ?? 0) + 1 }))}
+                onCheckUpdate={actions.handleCheckUpdate}
+              />
+            </div>
+          </header>
+        </div>
 
+        {/* 下方独立滚动内容区（prompts 与 projects 由内部做局部滚动，其余分区整体局部滚动） */}
         <div
           ref={scrollRef}
           className={cn(
-            'sp-content-scroll min-h-0 flex-1 overflow-auto pb-[100px]',
-            isAgentEmbed ? 'px-6 pt-4 max-[1119px]:px-5' : 'px-8 pt-5 max-[1119px]:px-5 max-[1119px]:pt-4',
+            'sp-content-scroll min-h-0 flex-1 bg-[var(--ag-surface)]',
+            tab === 'prompts'
+              ? 'flex flex-col overflow-hidden px-7 pb-5'
+              : tab === 'projects'
+                ? 'flex flex-col overflow-hidden px-9 pb-4'
+                : 'overflow-y-auto px-9 pb-[100px] pt-1',
           )}
         >
+          <div
+            key={tab}
+            className={cn(
+              'ag-rise mx-auto w-full',
+              tab === 'prompts'
+                ? 'flex min-h-0 flex-1 flex-col max-w-[920px]'
+                : tab === 'projects'
+                  ? 'flex min-h-0 flex-1 flex-col max-w-[760px]'
+                  : 'max-w-[760px]',
+            )}
+          >
         {tab === 'projects' && (
           <ProjectsTab
             projects={projects}
@@ -558,7 +648,7 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
             newDialogRequestId={newTplRequestId}
           />
         )}
-        {isAgentEmbed && tab === 'auto' && (
+        {tab === 'auto' && (
           <AutoGenerateTab
             autoGenerate={localSettings.autoGenerate}
             autoGenerateDay={localSettings.autoGenerateDay}
@@ -679,11 +769,9 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
             }}
           />
         )}
-        {isAgentEmbed && tab === 'general' && (
+        {tab === 'general' && (
           <GeneralTab
-            defaultMode={localSettings.defaultMode ?? 'classic'}
             theme={localSettings.theme || 'system'}
-            onDefaultModeChange={(defaultMode) => setLocalSettings((prev) => ({ ...prev, defaultMode }))}
             onThemeChange={(theme) => {
               setLocalSettings((prev) => ({ ...prev, theme }));
               previewThemeOnDocument(theme);
@@ -700,7 +788,8 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
             onGoToProxy={() => switchTab('proxy')}
           />
         )}
-      </div>
+          </div>
+        </div>
 
         {/* 底部居中浮出保存条：相对右侧设置内容区居中，自动适配侧栏展开/收起与 Agent 嵌入 */}
         <div
@@ -757,10 +846,9 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
               type="button"
               className={SETTINGS_BTN}
               onClick={() => {
-                const target = pendingLeaveTo;
                 clearLeaveRequest();
                 handleDiscard();
-                if (target) navigate(target);
+                onClose?.();
               }}
             >
               不保存，离开
@@ -769,10 +857,9 @@ export default function SettingsPage({ embeddedMode }: { embeddedMode?: 'agent' 
               type="button"
               className={SETTINGS_BTN_PRIMARY}
               onClick={async () => {
-                const target = pendingLeaveTo;
                 clearLeaveRequest();
                 const ok = await handleSave();
-                if (ok && target) navigate(target);
+                if (ok) onClose?.();
               }}
             >
               保存并离开

@@ -57,30 +57,30 @@ export interface UpdateViewState {
 export const THINKING_PROTOCOLS = ['glm', 'openai', 'minimax'];
 
 export const SETTINGS_BTN =
-  'inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[var(--sp-line-2)] bg-[var(--sp-surface)] px-3.5 text-[13px] font-medium text-[var(--sp-ink)] transition-colors hover:border-[var(--sp-primary)] hover:bg-[var(--sp-surface-2)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--sp-line-2)] bg-[var(--sp-surface)] px-3 text-[12.5px] font-medium text-[var(--sp-ink)] transition-colors hover:bg-[var(--sp-surface-2)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export const SETTINGS_BTN_PRIMARY =
-  'inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[var(--sp-primary)] bg-[var(--sp-primary)] px-3.5 text-[13px] font-medium text-[var(--sp-on-primary)] transition-colors hover:bg-[var(--sp-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--sp-primary)] bg-[var(--sp-primary)] px-3 text-[12.5px] font-medium text-[var(--sp-on-primary)] transition-colors hover:bg-[var(--sp-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export const SETTINGS_BTN_DANGER =
-  'inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-[color-mix(in_srgb,var(--sp-bad)_35%,transparent)] bg-[var(--sp-surface)] px-3.5 text-[13px] font-medium text-[var(--sp-bad)] transition-colors hover:border-[var(--sp-bad)] hover:bg-[var(--sp-bad-soft)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[color-mix(in_srgb,var(--sp-bad)_35%,transparent)] bg-[var(--sp-surface)] px-3 text-[12.5px] font-medium text-[var(--sp-bad)] transition-colors hover:border-[var(--sp-bad)] hover:bg-[var(--sp-bad-soft)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export const SETTINGS_BTN_GHOST =
-  'inline-flex h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-transparent bg-transparent px-3.5 text-[13px] font-medium text-[var(--sp-ink-2)] transition-colors hover:bg-[var(--sp-sunken)] hover:text-[var(--sp-ink)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] border border-transparent bg-transparent px-3 text-[12.5px] font-medium text-[var(--sp-ink-2)] transition-colors hover:bg-[var(--sp-sunken)] hover:text-[var(--sp-ink)] disabled:cursor-not-allowed disabled:opacity-50';
 
-export const SETTINGS_BTN_SM = 'h-7 rounded-[8px] px-2.5 text-xs';
+export const SETTINGS_BTN_SM = 'h-7 rounded-[7px] px-2.5 text-[12px]';
 
 export const SETTINGS_INPUT =
-  'h-9 w-full rounded-[9px] border border-[var(--sp-line-2)] bg-[var(--sp-surface)] px-3 text-[13px] text-[var(--sp-ink)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--sp-ink-3)] hover:border-[var(--sp-primary)] focus:border-[var(--sp-primary)] focus:shadow-[var(--sp-ring)] disabled:cursor-not-allowed disabled:bg-[var(--sp-sunken)] disabled:text-[var(--sp-ink-3)]';
+  'h-[34px] w-full rounded-[8px] border border-[var(--sp-line-2)] bg-[var(--sp-surface)] px-2.5 text-[12.5px] text-[var(--sp-ink)] outline-none transition-[border-color,box-shadow] placeholder:text-[var(--sp-ink-3)] hover:border-[var(--sp-ink-3)] focus:border-[var(--sp-primary)] focus:shadow-[var(--sp-ring)] disabled:cursor-not-allowed disabled:bg-[var(--sp-sunken)] disabled:text-[var(--sp-ink-3)]';
 
 export const SETTINGS_INPUT_ERR =
   'border-[var(--sp-bad)] hover:border-[var(--sp-bad)] focus:border-[var(--sp-bad)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--sp-bad)_25%,transparent)]';
 
 export const SETTINGS_CARD =
-  'rounded-[14px] border border-[var(--sp-line)] bg-[var(--sp-surface)] shadow-[var(--sp-shadow)]';
+  'rounded-[12px] border border-[var(--sp-line)] bg-[var(--sp-surface)] shadow-[var(--sp-shadow)]';
 
 export const SETTINGS_DIALOG_CONTENT =
-  'rounded-[16px] border-[var(--sp-line)] bg-[var(--sp-surface)] text-[var(--sp-ink)] shadow-[var(--sp-shadow-lg)]';
+  'rounded-[14px] border-[var(--sp-line-2)] bg-[var(--sp-surface)] text-[var(--sp-ink)] shadow-[var(--sp-shadow-lg)]';
 
 // 取名称首字用于彩色图块：英文取前两位，中文取首字
 export function tileInitial(name: string): string {
@@ -191,7 +191,7 @@ export function computeDirtySections(local: AppSettings, saved: AppSettings): Re
     proxy: local.proxyEnabled !== saved.proxyEnabled || local.proxyUrl !== saved.proxyUrl,
     mcp: JSON.stringify(local.mcp) !== JSON.stringify(saved.mcp),
     backup: JSON.stringify(local.backup) !== JSON.stringify(saved.backup),
-    general: local.theme !== saved.theme || local.defaultMode !== saved.defaultMode,
+    general: local.theme !== saved.theme,
     about: false,
   };
 }
@@ -225,8 +225,8 @@ export function SettingsSwitch({
     >
       <span
         className={cn(
-          'pointer-events-none absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgb(20_10_80/0.3)] transition-transform',
-          checked && 'translate-x-4',
+          'pointer-events-none absolute left-0.5 top-0.5 h-4 w-4 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.22)] transition-transform',
+          checked ? 'translate-x-4 bg-[var(--sp-on-primary)]' : 'bg-[var(--sp-surface)]',
         )}
       />
     </button>
@@ -253,7 +253,7 @@ export function SettingsChip({
   return (
     <span
       className={cn(
-        'inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-[11px] px-2 text-[11px] font-medium',
+        'inline-flex h-[20px] items-center gap-1 whitespace-nowrap rounded-[6px] px-1.5 text-[11px] font-medium',
         toneClass,
         className,
       )}

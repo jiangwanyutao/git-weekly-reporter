@@ -53,18 +53,18 @@ export function AboutTab({
     .filter(Boolean);
 
   return (
-    <div className="flex max-w-[820px] flex-col gap-4">
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="flex items-center gap-4">
+    <div className="flex flex-col gap-3.5">
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
+        <div className="flex items-center gap-3.5">
           <img
             src="/logo.png"
             alt="AI周报"
             draggable={false}
-            className="h-14 w-14 shrink-0 rounded-[15px]"
+            className="h-11 w-11 shrink-0 rounded-[11px]"
           />
           <div className="min-w-0 flex-1">
-            <b className="block text-lg font-semibold text-[var(--sp-ink)]">AI周报</b>
-            <small className="text-[13px] text-[var(--sp-ink-3)]">
+            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">AI周报</b>
+            <small className="text-[12px] text-[var(--sp-ink-3)]">
               当前版本 v{displayVersion} · Git Weekly Reporter
             </small>
           </div>
@@ -75,9 +75,9 @@ export function AboutTab({
             className={SETTINGS_BTN}
           >
             {updateState.state === 'checking' ? (
-              <LoaderCircleIcon size={15} className="animate-spin" />
+              <LoaderCircleIcon size={14} className="animate-spin" />
             ) : (
-              <RefreshCwIcon size={15} />
+              <RefreshCwIcon size={14} />
             )}
             检查更新
           </button>

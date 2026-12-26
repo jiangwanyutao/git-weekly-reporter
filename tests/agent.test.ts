@@ -536,9 +536,10 @@ test('设置校验与老数据迁移: MCP 端口校验并清理旧持久化遗�
 
   const migratedSettings = migrateAgentSettings({
     authorName: '测试',
+    defaultMode: 'classic',
     computer: { mode: 'background', maxSteps: 60 },
   });
-  assert.equal(migratedSettings.defaultMode, 'classic');
+  assert.equal('defaultMode' in migratedSettings, false);
   assert.equal('computer' in migratedSettings, false);
   assert.equal(migratedSettings.authorName, '测试');
 

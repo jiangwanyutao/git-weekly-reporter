@@ -6,82 +6,82 @@
 
 @layer base {
   :root {
-    --background: 228 38% 97%;
-    --foreground: 229 21% 10%;
+    --background: 0 0% 97.3%;
+    --foreground: 0 0% 22%;
 
     --card: 0 0% 100%;
-    --card-foreground: 229 21% 10%;
+    --card-foreground: 0 0% 22%;
     --popover: 0 0% 100%;
-    --popover-foreground: 229 21% 10%;
+    --popover-foreground: 0 0% 22%;
 
-    --primary: 246 89% 63%;
+    --primary: 240 4% 11%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 230 30% 96%;
-    --secondary-foreground: 229 14% 34%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 0 0% 36%;
 
-    --muted: 230 30% 96%;
-    --muted-foreground: 229 12% 42%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 0 0% 42%;
 
-    --accent: 247 90% 96%;
-    --accent-foreground: 246 72% 56%;
+    --accent: 240 5% 93%;
+    --accent-foreground: 240 4% 11%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 6 58% 43%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 142 72% 36%;
+    --success: 148 44% 32%;
     --success-foreground: 0 0% 100%;
-    --warning: 32 95% 44%;
+    --warning: 33 85% 38%;
 
-    --border: 228 23% 92%;
-    --input: 228 20% 86%;
-    --ring: 246 89% 63%;
+    --border: 0 0% 91%;
+    --input: 0 0% 86%;
+    --ring: 240 4% 11%;
     --radius: 0.625rem;
 
-    --chart-1: 246 89% 63%;
-    --chart-2: 217 91% 50%;
-    --chart-3: 199 89% 48%;
-    --chart-4: 172 66% 50%;
-    --chart-5: 292 84% 55%;
+    --chart-1: 218 77% 54%;
+    --chart-2: 148 44% 38%;
+    --chart-3: 18 95% 53%;
+    --chart-4: 33 85% 44%;
+    --chart-5: 270 30% 48%;
   }
 
   .dark {
-    --background: 223 17% 8%;
-    --foreground: 223 26% 95%;
+    --background: 240 7% 6%;
+    --foreground: 240 6% 93%;
 
-    --card: 222 17% 11%;
-    --card-foreground: 223 26% 95%;
-    --popover: 222 17% 11%;
-    --popover-foreground: 223 26% 95%;
+    --card: 240 6% 9%;
+    --card-foreground: 240 6% 93%;
+    --popover: 240 6% 12%;
+    --popover-foreground: 240 6% 93%;
 
-    --primary: 246 100% 73%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 240 6% 95%;
+    --primary-foreground: 240 7% 8%;
 
-    --secondary: 222 17% 15%;
-    --secondary-foreground: 224 18% 78%;
+    --secondary: 240 5% 15%;
+    --secondary-foreground: 240 6% 78%;
 
-    --muted: 222 17% 15%;
-    --muted-foreground: 227 15% 65%;
+    --muted: 240 5% 15%;
+    --muted-foreground: 240 5% 60%;
 
-    --accent: 245 36% 21%;
-    --accent-foreground: 246 100% 83%;
+    --accent: 240 5% 19%;
+    --accent-foreground: 240 6% 95%;
 
-    --destructive: 0 91% 71%;
+    --destructive: 5 82% 65%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 160 64% 52%;
-    --success-foreground: 0 0% 100%;
-    --warning: 43 96% 56%;
+    --success: 153 60% 53%;
+    --success-foreground: 240 7% 8%;
+    --warning: 41 91% 58%;
 
-    --border: 224 16% 18%;
-    --input: 224 16% 24%;
-    --ring: 246 100% 73%;
+    --border: 240 5% 17%;
+    --input: 240 5% 22%;
+    --ring: 240 6% 85%;
 
-    --chart-1: 246 100% 73%;
-    --chart-2: 217 91% 60%;
-    --chart-3: 199 89% 48%;
-    --chart-4: 172 66% 50%;
-    --chart-5: 292 84% 60%;
+    --chart-1: 217 100% 68%;
+    --chart-2: 153 60% 53%;
+    --chart-3: 18 100% 58%;
+    --chart-4: 41 91% 58%;
+    --chart-5: 270 50% 68%;
   }
 }
 
@@ -160,150 +160,218 @@
   }
 }
 
-/* 标题栏高 40px（h-10），顶部提示框下移到标题栏下方并留 8px 间距 */
-:root .tst-viewport[data-position^='top'] .tst-slot {
-  top: calc(40px + 8px + env(safe-area-inset-top, 0px));
-}
-
-/* 设置页专用配色变量（不改动全局主题变量；浅色白色背景，深色沿用 --background） */
+/* ========== Kettu 风格统一设计令牌（浅色 / 深色） ========== */
 :root {
-  --sp-bg: #ffffff;
+  color-scheme: light;
+
+  /* 底座、悬浮纸张与卡片层级 */
+  --ag-font: "SF Pro Text", -apple-system, "Segoe UI Variable Text", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ag-serif: "Source Serif 4", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --ag-font-display: "SF Pro Display", -apple-system, "Segoe UI Variable Display", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ag-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --ag-sunken: #f8f8f8;
+  --ag-surface: #ffffff;
+  --ag-card: #f4f4f5;
+  --ag-card-on: rgba(250, 86, 21, 0.08);
+  --ag-raised: #ffffff;
+  --ag-wash: rgba(0, 0, 0, 0.04);
+  --ag-selected: rgba(0, 0, 0, 0.06);
+  --ag-tint: rgba(255, 255, 255, 0.82);
+
+  --ag-ink: #383838;
+  --ag-ink-strong: #1c1c1e;
+  --ag-ink2: #5c5c5c;
+  --ag-ink3: #686868;
+  --ag-hair: rgba(0, 0, 0, 0.07);
+  --ag-hair-strong: rgba(0, 0, 0, 0.13);
+
+  /* 克制语义色：运行/等待橙、成功绿、危险红、强调蓝、主按钮墨黑 */
+  --ag-canopy: #fa5615;
+  --ag-canopy-hi: #ff7a42;
+  --ag-canopy-deep: #d9460d;
+  --ag-canopy-soft: rgba(250, 86, 21, 0.11);
+  --ag-action: #1c1c1e;
+  --ag-action-hover: #333336;
+  --ag-action-ink: #ffffff;
+  --ag-accent-text: #c2410c;
+  --ag-sky: #2f6fe4;
+  --ag-hold: #d48806;
+  --ag-hold-deep: #8f5a00;
+  --ag-cutaway: #c93b2b;
+  --ag-cutaway-text: #ac3b2d;
+  --ag-landed: #2e7550;
+  --ag-ok-text: #226341;
+
+  --ag-sheet-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ag-raised-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ag-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 32px -8px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --ag-modal-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px -16px rgba(0, 0, 0, 0.22);
+  --ag-scrim: rgba(15, 17, 22, 0.28);
+
+  /* 设置弹窗与表单控件令牌（统一收敛至 Kettu 中性灰 + 克制点缀） */
+  --sp-bg: #f8f8f8;
   --sp-surface: #ffffff;
-  --sp-surface-2: #f9f8ff;
-  --sp-sunken: #efedff;
-  --sp-line: #e3e0fa;
-  --sp-line-2: #cfcaf5;
-  --sp-ink: #1b1838;
-  --sp-ink-2: #47427a;
-  --sp-ink-3: #625d93;
-  --sp-primary: #5b4ef5;
-  --sp-primary-hover: #4c3fe6;
-  --sp-primary-ink: #4335e0;
-  --sp-primary-soft: #ecebff;
+  --sp-surface-2: #f4f4f5;
+  --sp-sunken: #f0f0f2;
+  --sp-line: rgba(0, 0, 0, 0.07);
+  --sp-line-2: rgba(0, 0, 0, 0.13);
+  --sp-ink: #262626;
+  --sp-ink-2: #5c5c5c;
+  --sp-ink-3: #71717a;
+  --sp-primary: #1c1c1e;
+  --sp-primary-hover: #333336;
+  --sp-primary-ink: #1c1c1e;
+  --sp-primary-soft: rgba(0, 0, 0, 0.06);
   --sp-on-primary: #ffffff;
-  --sp-ok: #137a3b;
-  --sp-ok-soft: #e2f6e9;
-  --sp-bad: #c22b3c;
-  --sp-bad-soft: #fdebef;
-  --sp-warn: #9a5300;
-  --sp-warn-soft: #fff2dc;
-  --sp-ring: 0 0 0 3px rgb(91 78 245 / 0.22);
-  --sp-shadow: 0 1px 2px rgb(40 30 120 / 0.06), 0 6px 20px rgb(40 30 120 / 0.06);
-  --sp-shadow-lg: 0 12px 40px rgb(30 20 100 / 0.18);
-  --sp-t0b: #ecebff;
-  --sp-t0f: #4335e0;
-  --sp-t1b: #dff5ea;
-  --sp-t1f: #0d6e4a;
-  --sp-t2b: #ffeedd;
-  --sp-t2f: #9a4a06;
-  --sp-t3b: #fde6ef;
+  --sp-ok: #2e7550;
+  --sp-ok-soft: rgba(46, 117, 80, 0.11);
+  --sp-bad: #ac3b2d;
+  --sp-bad-soft: rgba(172, 59, 45, 0.1);
+  --sp-warn: #b4690e;
+  --sp-warn-soft: rgba(180, 105, 14, 0.11);
+  --sp-ring: 0 0 0 3px rgba(28, 28, 30, 0.12);
+  --sp-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --sp-shadow-lg: 0 0 0 0.5px rgba(0, 0, 0, 0.09), 0 20px 48px -12px rgba(0, 0, 0, 0.2);
+  --sp-t0b: rgba(250, 86, 21, 0.11);
+  --sp-t0f: #c2410c;
+  --sp-t1b: rgba(46, 117, 80, 0.12);
+  --sp-t1f: #2e7550;
+  --sp-t2b: rgba(180, 105, 14, 0.12);
+  --sp-t2f: #9a5300;
+  --sp-t3b: rgba(192, 70, 108, 0.12);
   --sp-t3f: #a5235a;
-  --sp-t4b: #e2effd;
-  --sp-t4f: #1d5ba3;
-  --sp-t5b: #efe6fe;
-  --sp-t5f: #6a2fc0;
+  --sp-t4b: rgba(47, 111, 228, 0.12);
+  --sp-t4f: #2359b8;
+  --sp-t5b: rgba(111, 76, 142, 0.12);
+  --sp-t5f: #6f4c8e;
 }
 
 .dark {
-  --sp-bg: hsl(var(--background));
-  --sp-surface: #181b22;
-  --sp-surface-2: #1d2029;
-  --sp-sunken: #22262f;
-  --sp-line: #272b36;
-  --sp-line-2: #363b4a;
-  --sp-ink: #eef0f6;
-  --sp-ink-2: #c3c8d6;
-  --sp-ink-3: #9ba1b4;
-  --sp-primary: #7468ff;
-  --sp-primary-hover: #8378ff;
-  --sp-primary-ink: #aaa3ff;
-  --sp-primary-soft: #2a2566;
-  --sp-on-primary: #ffffff;
-  --sp-ok: #5ee08f;
-  --sp-ok-soft: #133524;
-  --sp-bad: #ff8593;
-  --sp-bad-soft: #3d1626;
-  --sp-warn: #ffc35a;
-  --sp-warn-soft: #3a2a0e;
-  --sp-ring: 0 0 0 3px rgb(116 104 255 / 0.35);
-  --sp-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
-  --sp-shadow-lg: 0 12px 40px rgb(0 0 0 / 0.5);
-  --sp-t0b: #2a2566;
-  --sp-t0f: #b4adff;
-  --sp-t1b: #123a2c;
+  color-scheme: dark;
+
+  --ag-sunken: #0e0e10;
+  --ag-surface: #151518;
+  --ag-card: #1e1e23;
+  --ag-card-on: rgba(255, 106, 43, 0.14);
+  --ag-raised: #242429;
+  --ag-wash: rgba(255, 255, 255, 0.055);
+  --ag-selected: rgba(255, 255, 255, 0.09);
+  --ag-tint: rgba(21, 21, 24, 0.86);
+
+  --ag-ink: #ececef;
+  --ag-ink-strong: #ffffff;
+  --ag-ink2: #a5a5ae;
+  --ag-ink3: #82828c;
+  --ag-hair: rgba(255, 255, 255, 0.09);
+  --ag-hair-strong: rgba(255, 255, 255, 0.16);
+
+  --ag-canopy: #ff6a2b;
+  --ag-canopy-hi: #ff8e5c;
+  --ag-canopy-deep: #e65215;
+  --ag-canopy-soft: rgba(255, 106, 43, 0.16);
+  --ag-action: #f2f2f5;
+  --ag-action-hover: #dcdce2;
+  --ag-action-ink: #141416;
+  --ag-accent-text: #f2a27c;
+  --ag-sky: #5b9bff;
+  --ag-hold: #f5b935;
+  --ag-hold-deep: #ffc95c;
+  --ag-cutaway: #f06459;
+  --ag-cutaway-text: #f58077;
+  --ag-landed: #3ecf8e;
+  --ag-ok-text: #5ee0a4;
+
+  --ag-sheet-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ag-raised-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.45);
+  --ag-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 16px 36px -8px rgba(0, 0, 0, 0.65);
+  --ag-modal-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 24px 64px -12px rgba(0, 0, 0, 0.78);
+  --ag-scrim: rgba(0, 0, 0, 0.58);
+
+  --sp-bg: #0e0e10;
+  --sp-surface: #18181b;
+  --sp-surface-2: #212125;
+  --sp-sunken: #27272c;
+  --sp-line: rgba(255, 255, 255, 0.08);
+  --sp-line-2: rgba(255, 255, 255, 0.15);
+  --sp-ink: #ececef;
+  --sp-ink-2: #a8a8b2;
+  --sp-ink-3: #80808b;
+  --sp-primary: #f2f2f5;
+  --sp-primary-hover: #dcdce2;
+  --sp-primary-ink: #f2f2f5;
+  --sp-primary-soft: rgba(255, 255, 255, 0.1);
+  --sp-on-primary: #141416;
+  --sp-ok: #5ee0a4;
+  --sp-ok-soft: rgba(62, 207, 142, 0.15);
+  --sp-bad: #f58077;
+  --sp-bad-soft: rgba(240, 100, 89, 0.16);
+  --sp-warn: #f5b935;
+  --sp-warn-soft: rgba(245, 185, 53, 0.16);
+  --sp-ring: 0 0 0 3px rgba(242, 242, 245, 0.16);
+  --sp-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --sp-shadow-lg: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 20px 48px rgba(0, 0, 0, 0.65);
+  --sp-t0b: rgba(255, 106, 43, 0.18);
+  --sp-t0f: #ff9c73;
+  --sp-t1b: rgba(62, 207, 142, 0.16);
   --sp-t1f: #6fe0b1;
-  --sp-t2b: #3d2a12;
-  --sp-t2f: #ffbe72;
-  --sp-t3b: #3d1830;
+  --sp-t2b: rgba(245, 185, 53, 0.16);
+  --sp-t2f: #ffc85c;
+  --sp-t3b: rgba(240, 100, 140, 0.16);
   --sp-t3f: #ff9cc6;
-  --sp-t4b: #132f4f;
+  --sp-t4b: rgba(91, 155, 255, 0.16);
   --sp-t4f: #8cc4ff;
-  --sp-t5b: #2e1c52;
+  --sp-t5b: rgba(168, 130, 255, 0.16);
   --sp-t5f: #cfa8ff;
 }
 
-/* Agent 模式设计令牌（取自 ai-weekly-design-v2.html，浅色/深色独立命名避免影响经典模式） */
-:root {
-  --ag-font: "SF Pro Text", -apple-system, "Segoe UI Variable Text", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --ag-serif: "Anthropic Serif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
-  --ag-font-display: "SF Pro Display", -apple-system, "Segoe UI Variable Display", "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --ag-mono: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-
-  --ag-canopy: #ff6233;
-  --ag-canopy-hi: #ff8f61;
-  --ag-canopy-deep: #e34a1c;
-  --ag-canopy-soft: rgba(255, 98, 51, 0.12);
-  --ag-action: #c93c12;
-  --ag-action-hover: #a8320f;
-  --ag-accent-text: #b33a10;
-  --ag-sky: #5e9bff;
-  --ag-hold: #f2a600;
-  --ag-hold-deep: #8f5a00;
-  --ag-cutaway: #e3365a;
-  --ag-cutaway-text: #c4264a;
-  --ag-landed: #1fa971;
-  --ag-ok-text: #137a50;
-
-  --ag-ink: #15171c;
-  --ag-ink2: #5a606c;
-  --ag-ink3: #686d78;
-  --ag-hair: rgba(21, 23, 28, 0.1);
-  --ag-hair-strong: rgba(21, 23, 28, 0.16);
-  --ag-surface: #ffffff;
-  --ag-sunken: #f2f3f5;
-  --ag-card: #f6f7f9;
-  --ag-card-on: #fff3ee;
-  --ag-wash: rgba(21, 23, 28, 0.05);
-  --ag-tint: rgba(255, 255, 255, 0.72);
-  --ag-shadow: 0 8px 28px rgba(21, 23, 28, 0.1), 0 1px 3px rgba(21, 23, 28, 0.06);
+/* Kettu 风格窗口入场与微动效 */
+@keyframes kettu-arrive-main {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translateY(4px);
+  }
 }
 
-.dark {
-  --ag-canopy: #ff7246;
-  --ag-canopy-hi: #ff9c73;
-  --ag-canopy-deep: #f0582b;
-  --ag-canopy-soft: rgba(255, 114, 70, 0.16);
-  --ag-accent-text: #ff9a78;
-  --ag-sky: #7eafff;
-  --ag-hold: #ffbb2e;
-  --ag-hold-deep: #ffc64d;
-  --ag-cutaway: #ff5577;
-  --ag-cutaway-text: #ff7790;
-  --ag-landed: #38c98b;
-  --ag-ok-text: #4fd39a;
+@keyframes kettu-arrive-side {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
 
-  --ag-ink: #f3f4f7;
-  --ag-ink2: #a4a9b5;
-  --ag-ink3: #8b909c;
-  --ag-hair: rgba(255, 255, 255, 0.09);
-  --ag-hair-strong: rgba(255, 255, 255, 0.16);
-  --ag-surface: #1d1f26;
-  --ag-sunken: #15171c;
-  --ag-card: #22252d;
-  --ag-card-on: #3a2620;
-  --ag-wash: rgba(255, 255, 255, 0.06);
-  --ag-tint: rgba(30, 32, 40, 0.78);
-  --ag-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.2);
+@keyframes kettu-turn-dot {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(0.76);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.kettu-arrive-main {
+  animation: kettu-arrive-main 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kettu-arrive-side {
+  animation: kettu-arrive-side 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kettu-turn-dot {
+  animation: kettu-turn-dot 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kettu-arrive-main,
+  .kettu-arrive-side,
+  .kettu-turn-dot,
+  .ag-breathe,
+  .ag-rise,
+  .ag-pop {
+    animation: none !important;
+  }
 }
 
 @keyframes ag-breathe {
@@ -362,7 +430,7 @@
 }
 
 .ag-pop {
-  animation: ag-pop 0.24s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+  animation: ag-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ag-shimmer {
@@ -386,77 +454,7 @@
 
 /* ========== 小窗口响应式布局规则（容器查询 + 媒体查询） ========== */
 
-/* 仪表盘周报预览列：1200×700 默认下保持单行（模型 >=130px、模板 <=150px、主按钮同行），
-   仅在预览列自身宽 < 520px（例如拖动分隔条变窄）时拆成两行，主按钮始终留在第一行右侧 */
-.dash-preview-pane {
-  container-type: inline-size;
-  container-name: dash-preview;
-}
-
-.dash-preview-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 54px;
-}
-
-.dash-preview-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-
-.dash-preview-controls {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.dash-preview-selects {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dash-preview-primary {
-  flex: none;
-}
-
-@container dash-preview (max-width: 519px) {
-  .dash-preview-head {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
-  .dash-preview-title {
-    order: 1;
-    flex: 1 1 160px;
-  }
-  .dash-preview-controls {
-    display: contents;
-  }
-  .dash-preview-primary {
-    order: 2;
-    margin-left: auto;
-  }
-  .dash-preview-selects {
-    order: 3;
-    flex: 1 0 100%;
-  }
-  .dash-preview-selects > button {
-    flex: 1 1 0;
-    max-width: 240px;
-    height: 32px;
-  }
-}
-
-/* 设置页右侧内容区：使用容器查询，无论处于经典模式还是 Agent 嵌入态都按自身宽度自适应 */
+/* 设置页右侧内容区：使用容器查询按自身宽度自适应 */
 .sp-content-scroll {
   container-type: inline-size;
   container-name: sp-content;
@@ -552,16 +550,5 @@
     padding-left: 0;
     padding-right: 0;
     width: 28px;
-  }
-}
-
-@container hist-detail (max-width: 530px) {
-  .hist-actions-classic .hist-btn-label {
-    display: none;
-  }
-  .hist-actions-classic .hist-act-btn-classic {
-    padding-left: 0;
-    padding-right: 0;
-    width: 32px;
   }
 }

@@ -40,13 +40,13 @@ export function AgentReportCard({
   report,
   rangeLabel,
   onOpenRightPanel,
-  onOpenClassic,
+  onOpenHistory,
   onFillDingTalk,
 }: {
   report: Report;
   rangeLabel: string;
   onOpenRightPanel: () => void;
-  onOpenClassic: () => void;
+  onOpenHistory: () => void;
   onFillDingTalk?: () => void;
 }) {
   const groups = useMemo(() => parseReportGroups(report.content), [report.content]);
@@ -97,10 +97,10 @@ export function AgentReportCard({
         </button>
         <button
           type="button"
-          data-report-classic-btn
-          onClick={onOpenClassic}
-          aria-label="在经典模式的历史周报里打开"
-          title="在经典模式的历史周报里打开"
+          data-report-history-btn
+          onClick={onOpenHistory}
+          aria-label="在历史周报里打开"
+          title="在历史周报里打开"
           className="grid h-[30px] w-[30px] place-items-center rounded-[7px] text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
         >
           <ArrowUpRightIcon size={15} />

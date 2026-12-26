@@ -5,14 +5,11 @@ import {
   EyeIcon,
   EyeOffIcon,
   InfoIcon,
-  KeyIcon,
   RefreshCwIcon,
-  ServerIcon,
-  TerminalIcon,
   TriangleAlertIcon,
   ZapIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { SegmentedControl } from '@/components/ui/mellow';
 import {
   MCP_CLIENTS,
@@ -136,29 +133,14 @@ export function McpTab({
   };
 
   return (
-    <div className="flex max-w-[820px] flex-col gap-4">
+    <div className="flex flex-col gap-3.5">
       {/* 卡片 1：服务 */}
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
-          <span
-            style={tileToneStyle(4)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
-          >
-            <ServerIcon size={16} />
-          </span>
-          <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">服务</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              随应用启动；应用关闭后服务也会停止
-            </small>
-          </div>
-        </div>
-
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
         <div className="flex items-center gap-3.5 pb-3.5">
           <div className="flex-1">
-            <b className="block text-[13px] font-medium text-[var(--sp-ink)]">启用 MCP 服务</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              {draftMcp.enabled ? '编程工具可以连接下面的地址' : '已关闭，编程工具无法连接'}
+            <b className="block text-[13.5px] font-medium text-[var(--sp-ink)]">启用 MCP 服务</b>
+            <small className="text-[12px] text-[var(--sp-ink-3)]">
+              {draftMcp.enabled ? '随应用运行，外部工具可接入' : '已关闭'}
             </small>
           </div>
           <SettingsSwitch
@@ -272,20 +254,10 @@ export function McpTab({
       </section>
 
       {/* 卡片 2：访问令牌 */}
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
-          <span
-            style={tileToneStyle(2)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
-          >
-            <KeyIcon size={16} />
-          </span>
-          <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">访问令牌</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              编程工具每次请求都要带上，没有令牌的请求会被拒绝
-            </small>
-          </div>
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <b className="text-[13.5px] font-semibold text-[var(--sp-ink)]">访问令牌</b>
+          <small className="text-[11.5px] text-[var(--sp-ink-3)]">Bearer Token</small>
         </div>
 
         <div className="flex items-center gap-2">
@@ -301,52 +273,40 @@ export function McpTab({
             disabled={!draftMcp.token}
             aria-label={showToken ? '隐藏令牌' : '显示令牌'}
             onClick={() => setShowToken((v) => !v)}
-            className={cn(SETTINGS_BTN, 'h-9 w-9 shrink-0 px-0')}
+            className={cn(SETTINGS_BTN, 'h-[34px] w-[34px] shrink-0 px-0')}
           >
-            {showToken ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+            {showToken ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
           </button>
           <button
             type="button"
             disabled={!draftMcp.token}
             onClick={copyToken}
-            className={cn(SETTINGS_BTN, 'h-9 shrink-0')}
+            className={cn(SETTINGS_BTN, 'h-[34px] shrink-0')}
           >
-            <CopyIcon size={14} />
+            <CopyIcon size={13} />
             复制
           </button>
           <button
             type="button"
             disabled={!draftMcp.enabled}
             onClick={() => setConfirmResetOpen(true)}
-            className={cn(SETTINGS_BTN, 'h-9 shrink-0')}
+            className={cn(SETTINGS_BTN, 'h-[34px] shrink-0')}
           >
-            <RefreshCwIcon size={14} />
+            <RefreshCwIcon size={13} />
             重新生成
           </button>
         </div>
-
-        <span className="mt-2 block text-xs text-[var(--sp-ink-3)]">
-          令牌泄露后点「重新生成」，旧令牌保存后立即失效
-        </span>
       </section>
 
       {/* 卡片 3：接入编程工具 */}
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
-          <span
-            style={tileToneStyle(0)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
-          >
-            <TerminalIcon size={16} />
-          </span>
-          <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">接入编程工具</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">{snippet.where}</small>
-          </div>
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <b className="text-[13.5px] font-semibold text-[var(--sp-ink)]">客户端配置</b>
+          <small className="text-[11.5px] text-[var(--sp-ink-3)]">{snippet.where}</small>
         </div>
 
         <SegmentedControl
-          size="md"
+          size="sm"
           aria-label="接入编程工具"
           value={client}
           onValueChange={(val) => onClientChange(val as McpClientId)}
@@ -355,7 +315,7 @@ export function McpTab({
 
         <div
           data-mcp-snippet
-          className="relative mt-3 rounded-[12px] border border-[var(--sp-line)] bg-[var(--sp-surface-2)] py-3.5 pl-4 pr-[92px] font-mono text-xs leading-[1.7] whitespace-pre-wrap break-all text-[var(--sp-ink)]"
+          className="relative mt-3 rounded-[10px] border border-[var(--sp-line)] bg-[var(--sp-surface-2)] py-3 pl-3.5 pr-[88px] font-mono text-xs leading-[1.65] whitespace-pre-wrap break-all text-[var(--sp-ink)]"
         >
           {snippet.text}
           <button

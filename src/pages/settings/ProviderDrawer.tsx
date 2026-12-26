@@ -11,7 +11,7 @@ import {
   XIcon,
   ZapIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { PROVIDER_PROTOCOLS, validateProvider } from '@/lib/provider-config';
 import { fetchProviderModels, type ProviderModel } from '@/lib/provider-models';
 import { cn } from '@/lib/utils';

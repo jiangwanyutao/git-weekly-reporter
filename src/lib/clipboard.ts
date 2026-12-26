@@ -1,4 +1,4 @@
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 
 /**
  * 通用剪贴板复制工具，统一弹出项目内置的 Ding toast 提示。

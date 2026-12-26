@@ -19,8 +19,11 @@ import {
 } from '@animateicons/react/lucide';
 import { SETTINGS_BTN, SETTINGS_BTN_PRIMARY, type SettingsTabId } from './shared';
 
+export type SettingsTabGroup = '核心配置' | '连接与同步' | '应用与数据';
+
 export interface SettingsTabDef {
   id: SettingsTabId;
+  group: SettingsTabGroup;
   label: string;
   subtitle: string;
   icon: typeof FolderIcon;
@@ -28,16 +31,16 @@ export interface SettingsTabDef {
 }
 
 export const ALL_SETTINGS_TABS: SettingsTabDef[] = [
-  { id: 'projects', label: 'Git 项目', subtitle: '项目的启用、停用和编辑立即生效；统计作者保存后生效', icon: FolderIcon },
-  { id: 'models', label: '模型提供商', subtitle: '生成周报使用「在用」的提供商；测试连接使用当前填写的配置，不需要先保存', icon: CpuIcon },
-  { id: 'prompts', label: '提示词模板', subtitle: '左边选模板，右边查看和编辑内容', icon: MessageSquareTextIcon },
-  { id: 'auto', label: '自动生成', subtitle: '到点后在后台生成周报，结果出现在对话列表「今天」分组', icon: ClockIcon, agentOnly: true },
-  { id: 'notion', label: 'Notion 同步', subtitle: '生成的周报可以同步到 Notion 页面', icon: SendIcon },
-  { id: 'proxy', label: '网络代理', subtitle: '桌面端的模型请求、Notion 同步和检查更新共用这个代理', icon: GlobeIcon },
-  { id: 'mcp', label: 'MCP 服务', subtitle: '让 Claude Code、Codex 等编程工具通过 MCP 读取提交记录和提示词，写好的周报存回历史周报', icon: ServerIcon },
-  { id: 'backup', label: '数据备份', subtitle: '定时或手动备份本地配置、周报与对话记录，支持一键恢复、导出和导入', icon: DatabaseBackupIcon },
-  { id: 'general', label: '外观与模式', subtitle: '两种界面共用同一份数据，随时切换', icon: PaletteIcon, agentOnly: true },
-  { id: 'about', label: '关于与更新', subtitle: '版本信息和应用更新', icon: InfoIcon },
+  { id: 'projects', group: '核心配置', label: 'Git 项目', subtitle: '管理参与统计的本地仓库与默认作者', icon: FolderIcon },
+  { id: 'models', group: '核心配置', label: '模型提供商', subtitle: '配置主生成模型、看图兜底与 API 服务商', icon: CpuIcon },
+  { id: 'prompts', group: '核心配置', label: '提示词模板', subtitle: '切换或自定义周报生成提示词', icon: MessageSquareTextIcon },
+  { id: 'auto', group: '核心配置', label: '自动生成', subtitle: '按周定时在后台生成周报', icon: ClockIcon, agentOnly: true },
+  { id: 'notion', group: '连接与同步', label: 'Notion 同步', subtitle: '将周报同步到指定 Notion 页面', icon: SendIcon },
+  { id: 'mcp', group: '连接与同步', label: 'MCP 服务', subtitle: '供外部编程工具读写周报与提交记录', icon: ServerIcon },
+  { id: 'proxy', group: '连接与同步', label: '网络代理', subtitle: '模型请求、Notion 与更新共用', icon: GlobeIcon },
+  { id: 'general', group: '应用与数据', label: '外观主题', subtitle: '选择浅色、深色或跟随系统', icon: PaletteIcon },
+  { id: 'backup', group: '应用与数据', label: '数据备份', subtitle: '管理本地配置、周报与对话备份', icon: DatabaseBackupIcon },
+  { id: 'about', group: '应用与数据', label: '关于与更新', subtitle: '版本信息与客户端更新', icon: InfoIcon },
 ];
 
 export function SettingsHeaderActions({

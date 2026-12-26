@@ -14,7 +14,7 @@ import {
   TriangleAlertIcon,
   UploadIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import {
   BACKUP_INTERVAL_OPTIONS,
   backupKindLabel,
@@ -251,21 +251,19 @@ export function BackupTab({
   const retainErr = validateBackupRetainCount(retainText);
 
   return (
-    <div className="flex max-w-[820px] flex-col gap-4" data-backup-tab>
+    <div className="flex flex-col gap-3.5" data-backup-tab>
       {/* 卡片 1：自动备份策略 */}
-      <section className={cn(SETTINGS_CARD, 'px-6 py-[22px]')}>
-        <div className="mb-[18px] flex items-center gap-3">
+      <section className={cn(SETTINGS_CARD, 'px-5 py-4')}>
+        <div className="mb-3.5 flex items-center gap-2.5">
           <span
             style={tileToneStyle(4)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px]"
           >
-            <DatabaseBackupIcon size={16} />
+            <DatabaseBackupIcon size={14} />
           </span>
           <div>
-            <b className="block text-[15px] font-semibold text-[var(--sp-ink)]">自动备份</b>
-            <small className="text-xs text-[var(--sp-ink-3)]">
-              应用启动时检查一次，之后每小时检查一次；数据无变化时自动跳过
-            </small>
+            <b className="block text-[13.5px] font-semibold text-[var(--sp-ink)]">自动备份</b>
+            <small className="text-[11.5px] text-[var(--sp-ink-3)]">数据无变化时自动跳过</small>
           </div>
         </div>
 
@@ -286,10 +284,8 @@ export function BackupTab({
                 label,
               }))}
             />
-            <span className="text-xs text-[var(--sp-ink-3)]">
-              {draftBackup.intervalHours === 0
-                ? '已关闭自动备份，仍可随时手动备份'
-                : '当最新自动备份超过间隔且数据有变化时自动创建'}
+            <span className="text-[11.5px] text-[var(--sp-ink-3)]">
+              {draftBackup.intervalHours === 0 ? '已关闭' : '超过间隔自动创建'}
             </span>
           </div>
 

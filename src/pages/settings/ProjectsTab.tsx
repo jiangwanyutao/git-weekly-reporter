@@ -1,32 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  GitBranchIcon,
-  PencilIcon,
-  PlusIcon,
+  ChevronRightIcon,
   SearchIcon,
   TrashIcon,
-  UserIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
-import { SegmentedControl } from '@/components/ui/mellow';
+import { toast } from '@/components/ui/toaster';
 import { countProjectStatus, isProjectEnabled } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 import type { Project } from '@/types';
 import { ProjectEditDialog } from './ProjectEditDialog';
 import {
   ConfirmDialog,
-  SETTINGS_BTN_GHOST,
-  SETTINGS_BTN_SM,
   SETTINGS_CARD,
   SETTINGS_INPUT,
-  SettingsChip,
   SettingsSwitch,
   tileInitial,
   tileToneStyle,
   toneIndex,
 } from './shared';
-
-type ProjectFilter = 'all' | 'on' | 'off';
 
 interface Props {
   projects: Project[];
@@ -50,13 +41,10 @@ export function ProjectsTab({
   onUpdateProject,
   onRemoveProject,
   onRestoreProject,
-  onAddProjects,
-  scanning,
   externalEditProjectId,
   onExternalEditHandled,
 }: Props) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ProjectFilter>('all');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ project: Project; index: number } | null>(null);
 
@@ -69,29 +57,31 @@ export function ProjectsTab({
 
   const counts = useMemo(() => countProjectStatus(projects), [projects]);
 
-  const visibleProjects = useMemo(() => {
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return projects.filter((p) => {
-      const enabled = isProjectEnabled(p);
-      if (filter === 'on' && !enabled) return false;
-      if (filter === 'off' && enabled) return false;
-      if (!q) return true;
-      return `${p.name} ${p.alias ?? ''} ${p.path}`.toLowerCase().includes(q);
-    });
-  }, [projects, query, filter]);
+    if (!q) return projects;
+    return projects.filter((p) =>
+      `${p.name} ${p.alias ?? ''} ${p.path}`.toLowerCase().includes(q),
+    );
+  }, [projects, query]);
 
-  const branchLabel = (p: Project) => {
-    const mode = p.branchMode ?? 'all';
-    if (mode === 'current') return '仅当前分支';
-    if (mode === 'specific') return p.branch ? `分支 ${p.branch}` : '指定分支';
-    return '全部分支';
-  };
+  const enabledList = useMemo(() => filtered.filter((p) => isProjectEnabled(p)), [filtered]);
+  const disabledList = useMemo(() => filtered.filter((p) => !isProjectEnabled(p)), [filtered]);
 
-  const authorLabel = (p: Project) => {
-    const mode = p.authorMode ?? 'inherit';
-    if (mode === 'all') return '全部作者';
-    if (mode === 'specific') return p.author ? `作者 ${p.author}` : '指定作者';
-    return `跟随全局 · ${authorName.trim() || '所有人'}`;
+  const metaLine = (p: Project) => {
+    const branch =
+      p.branchMode === 'current'
+        ? '当前分支'
+        : p.branchMode === 'specific' && p.branch
+          ? p.branch
+          : '全部分支';
+    const author =
+      p.authorMode === 'all'
+        ? '全部作者'
+        : p.authorMode === 'specific' && p.author
+          ? p.author
+          : '';
+    return [branch, author, p.path].filter(Boolean).join(' · ');
   };
 
   const handleToggleProject = (project: Project) => {
@@ -100,7 +90,6 @@ export function ProjectsTab({
     const name = projectDisplayName(project);
     onUpdateProject(project.id, { enabled: nextEnabled });
     toast.success(nextEnabled ? `已启用「${name}」` : `已停用「${name}」`, {
-      description: nextEnabled ? '生成周报时会统计这个项目' : '生成周报时会跳过这个项目',
       action: {
         label: '撤销',
         onClick: () => onUpdateProject(project.id, { enabled: wasEnabled }),
@@ -121,40 +110,98 @@ export function ProjectsTab({
     });
   };
 
+  const renderCompactCard = (project: Project) => {
+    const enabled = isProjectEnabled(project);
+    const name = projectDisplayName(project);
+    const tone = toneIndex(project.id || project.name);
+    const projectIndex = projects.findIndex((item) => item.id === project.id);
+
+    return (
+      <div
+        key={project.id}
+        data-project-card={project.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setEditingProject(project)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setEditingProject(project);
+          }
+        }}
+        className={cn(
+          SETTINGS_CARD,
+          'group/card flex h-[66px] cursor-pointer items-center gap-3 px-3.5 transition-colors hover:border-[var(--sp-line-2)] hover:bg-[var(--sp-surface-2)]/50 focus-visible:outline-none focus-visible:shadow-[var(--sp-ring)]',
+          !enabled && 'opacity-70',
+        )}
+      >
+        <span
+          style={tileToneStyle(tone)}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px] text-[12.5px] font-semibold"
+        >
+          {tileInitial(name)}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <b title={name} className="truncate text-[13px] font-semibold text-[var(--sp-ink)]">
+              {name}
+            </b>
+          </div>
+          <small
+            title={metaLine(project)}
+            className="mt-0.5 block truncate text-[11.5px] text-[var(--sp-ink-3)]"
+          >
+            {metaLine(project)}
+          </small>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            aria-label={`移除${name}`}
+            title="移除项目"
+            onClick={() => setPendingDelete({ project, index: projectIndex })}
+            className="grid h-7 w-7 place-items-center rounded-[7px] text-[var(--sp-ink-3)] opacity-0 transition-all hover:bg-[var(--sp-bad-soft)] hover:text-[var(--sp-bad)] group-hover/card:opacity-100 focus-visible:opacity-100"
+          >
+            <TrashIcon size={13} />
+          </button>
+          <SettingsSwitch
+            checked={enabled}
+            onCheckedChange={() => handleToggleProject(project)}
+            ariaLabel={`${enabled ? '停用' : '启用'}${name}`}
+          />
+          <ChevronRightIcon size={13} className="text-[var(--sp-ink-3)] opacity-50" />
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="max-w-[1180px]">
-      <div className="sp-projects-toolbar mb-3.5 flex flex-wrap items-center gap-2.5">
-        <label className="sp-proj-search relative w-[260px]">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+      {/* 单行紧凑固定工具栏：左侧搜索项目，右侧设置全局默认作者，释放 80%+ 空间给下方项目列表 */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-[var(--sp-line)] pb-3">
+        <label className="relative min-w-[180px] flex-1 max-w-[300px]">
           <SearchIcon
-            size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sp-ink-3)]"
+            size={13}
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--sp-ink-3)]"
           />
           <input
-            className={cn(SETTINGS_INPUT, 'pl-[34px]')}
-            placeholder="搜索项目名、别名或路径"
+            className={cn(SETTINGS_INPUT, 'h-8 pl-8 text-[12.5px]')}
+            placeholder={`搜索 ${counts.total} 个项目…`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
 
-        <SegmentedControl
-          size="md"
-          aria-label="项目状态筛选"
-          value={filter}
-          onValueChange={(val) => setFilter(val as 'all' | 'on' | 'off')}
-          options={[
-            { value: 'all', label: `全部 ${counts.total}` },
-            { value: 'on', label: `启用 ${counts.enabled}` },
-            { value: 'off', label: `停用 ${counts.disabled}` },
-          ]}
-        />
-
-        <div className="sp-proj-author ml-auto flex items-center gap-2 rounded-[11px] border border-[var(--sp-line)] bg-[var(--sp-surface)] py-1 pl-3 pr-1">
-          <UserIcon size={15} className="shrink-0 text-[var(--sp-ink-3)]" />
-          <span className="whitespace-nowrap text-[13px] font-medium text-[var(--sp-ink)]">统计作者</span>
+        <div className="ml-auto flex items-center gap-2">
+          <label htmlFor="global-author-input" className="whitespace-nowrap text-[12px] text-[var(--sp-ink-2)]">
+            默认统计作者
+          </label>
           <input
+            id="global-author-input"
             aria-label="统计作者"
-            className={cn(SETTINGS_INPUT, 'h-[30px] w-[160px]')}
+            className={cn(SETTINGS_INPUT, 'h-8 w-[176px] text-[12.5px]')}
             value={authorName}
             onChange={(e) => onAuthorNameChange(e.target.value)}
             placeholder="留空统计所有人"
@@ -162,116 +209,35 @@ export function ProjectsTab({
         </div>
       </div>
 
-      <div className="sp-projects-grid grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-[14px]">
-        {visibleProjects.length === 0 && (query.trim() || filter !== 'all') ? (
-          <div className={cn(SETTINGS_CARD, 'col-span-full py-12 text-center text-[13px] text-[var(--sp-ink-3)]')}>
-            {query.trim()
-              ? `没有找到包含「${query.trim()}」的项目`
-              : filter === 'on'
-                ? '当前没有已启用的项目'
-                : '当前没有已停用的项目'}
+      {/* 下方宽敞项目卡片列表独立局部滚动 */}
+      <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pb-12 pr-0.5 pt-1">
+        {enabledList.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="text-[12px] font-medium text-[var(--sp-ink-3)]">
+              已启用 · {enabledList.length}
+            </h2>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {enabledList.map(renderCompactCard)}
+            </div>
+          </section>
+        )}
+
+        {query.trim() && enabledList.length === 0 && disabledList.length === 0 && (
+          <div className={cn(SETTINGS_CARD, 'py-8 text-center text-[12.5px] text-[var(--sp-ink-3)]')}>
+            没有找到包含「{query.trim()}」的项目
           </div>
-        ) : (
-          <>
-            {visibleProjects.map((project) => {
-              const enabled = isProjectEnabled(project);
-              const name = projectDisplayName(project);
-              const tone = toneIndex(project.id || project.name);
-              const authorCustom = (project.authorMode ?? 'inherit') !== 'inherit';
-              const projectIndex = projects.findIndex((item) => item.id === project.id);
+        )}
 
-              return (
-                <article
-                  key={project.id}
-                  data-project-card={project.id}
-                  className={cn(
-                    SETTINGS_CARD,
-                    'flex flex-col gap-3 p-4 transition-colors hover:border-[var(--sp-line-2)]',
-                    !enabled && 'bg-[var(--sp-surface-2)] shadow-none',
-                  )}
-                >
-                  <div className="flex items-start gap-3">
-                    <span
-                      style={tileToneStyle(tone)}
-                      className={cn(
-                        'grid h-10 w-10 shrink-0 place-items-center rounded-[11px] text-[15px] font-bold',
-                        !enabled && 'opacity-55',
-                      )}
-                    >
-                      {tileInitial(name)}
-                    </span>
-                    <div className={cn('min-w-0 flex-1', !enabled && 'opacity-55')}>
-                      <b title={name} className="block truncate text-[14px] font-semibold text-[var(--sp-ink)]">
-                        {name}
-                      </b>
-                      <small title={project.path} className="block truncate font-mono text-xs text-[var(--sp-ink-3)]">
-                        {project.path}
-                      </small>
-                    </div>
-                    <SettingsSwitch
-                      checked={enabled}
-                      onCheckedChange={() => handleToggleProject(project)}
-                      ariaLabel={`${enabled ? '停用' : '启用'}${name}`}
-                    />
-                  </div>
-
-                  <div className={cn('flex flex-wrap gap-1.5', !enabled && 'opacity-55')}>
-                    <SettingsChip>
-                      <GitBranchIcon size={12} />
-                      {branchLabel(project)}
-                    </SettingsChip>
-                    <SettingsChip tone={authorCustom ? 'pri' : 'default'}>
-                      <UserIcon size={12} />
-                      {authorLabel(project)}
-                    </SettingsChip>
-                  </div>
-
-                  <div className="mt-auto flex items-center gap-1 border-t border-[var(--sp-line)] pt-2.5">
-                    <span
-                      title={enabled ? '生成周报时统计' : '已停用，生成时跳过'}
-                      className={cn(
-                        'mr-auto flex min-w-0 items-center gap-1.5 text-xs',
-                        enabled ? 'text-[var(--sp-ok)]' : 'text-[var(--sp-ink-3)]',
-                      )}
-                    >
-                      <span className={cn('h-2 w-2 shrink-0 rounded-full', enabled ? 'bg-[var(--sp-ok)]' : 'bg-[var(--sp-line-2)]')} />
-                      <span className="truncate">{enabled ? '生成周报时统计' : '已停用，生成时跳过'}</span>
-                    </span>
-                    <button
-                      type="button"
-                      className={cn(SETTINGS_BTN_GHOST, SETTINGS_BTN_SM)}
-                      onClick={() => setEditingProject(project)}
-                    >
-                      <PencilIcon size={13} />
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`移除${name}`}
-                      title="移除"
-                      className={cn(SETTINGS_BTN_GHOST, SETTINGS_BTN_SM, 'w-7 px-0 hover:text-[var(--sp-bad)]')}
-                      onClick={() => setPendingDelete({ project, index: projectIndex })}
-                    >
-                      <TrashIcon size={14} />
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-
-            <button
-              type="button"
-              disabled={scanning}
-              onClick={onAddProjects}
-              className="flex min-h-[150px] flex-col items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-[var(--sp-line-2)] bg-transparent text-[var(--sp-ink-2)] transition-colors hover:border-[var(--sp-primary)] hover:bg-[var(--sp-primary-soft)] hover:text-[var(--sp-primary-ink)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
-                <PlusIcon size={18} />
-              </span>
-              <b className="text-[13px] font-semibold">{scanning ? '扫描中…' : '添加项目'}</b>
-              <small className="text-xs text-[var(--sp-ink-3)]">选择本机的 Git 仓库文件夹</small>
-            </button>
-          </>
+        {/* 已停用分组（仅存在时展示） */}
+        {disabledList.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="text-[12px] font-medium text-[var(--sp-ink-3)]">
+              已停用 · {disabledList.length}
+            </h2>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {disabledList.map(renderCompactCard)}
+            </div>
+          </section>
         )}
       </div>
 

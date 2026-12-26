@@ -1,14 +1,12 @@
-import type { AgentConversation, AgentMessage, Report, UiMode } from '../../types/index.ts';
+import type { AgentConversation, AgentMessage, Report } from '../../types/index.ts';
 
 export const WEEK_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
-// 迁移旧版配置：补全 defaultMode 并清理历史遗留字段
+// 迁移旧版配置：清理历史遗留字段（computer、defaultMode）
 export function migrateAgentSettings<T extends Record<string, any>>(raw: T): Record<string, any> {
-  const defaultMode: UiMode = raw.defaultMode === 'agent' || raw.defaultMode === 'classic' ? raw.defaultMode : 'classic';
-  const { computer: _legacyComputer, ...rest } = raw;
+  const { computer: _legacyComputer, defaultMode: _legacyDefaultMode, ...rest } = raw;
   return {
     ...rest,
-    defaultMode,
   };
 }
 

@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { FileTextIcon, PanelRightIcon } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import dayjs from 'dayjs';
+import { CommandPalette } from '@/components/CommandPalette';
+import { GlideHighlight } from '@/components/ui/glide-highlight';
+import { TurnDots } from '@/components/ui/turn-dots';
+import { WindowControls, handleWindowDrag } from '@/components/ui/window-controls';
 import { estimateConversationContext, findConversationReportIds } from '@/lib/agent/conversations';
 import { getScheduleTriggerSlot } from '@/lib/agent/scheduler';
 import { fetchGitLogs, getProjectAuthors } from '@/lib/git';
 import { desktopClient, isTauriDesktop } from '@/lib/computer';
 import { getVisionProvider } from '@/lib/glm';
+import { springs } from '@/lib/motion';
 import { syncReportToNotion } from '@/lib/notion';
 import { getReportKind } from '@/lib/period-summary';
 import { filterEnabledProjects } from '@/lib/projects';
@@ -42,18 +47,18 @@ function defaultWeekRange(): { start: string; end: string } {
 }
 
 export function AgentShell() {
-  const navigate = useNavigate();
   const {
     projects,
     settings,
     reports,
     conversations,
     activeConversationId,
-    setUiMode,
+    pendingOpenReportId,
     updateSettings,
     addReport,
     updateReport,
     setActiveConversationId,
+    setPendingOpenReportId,
     addConversation,
     updateConversation,
     deleteConversation,
@@ -62,11 +67,69 @@ export function AgentShell() {
   const enabledProjects = useMemo(() => filterEnabledProjects(projects), [projects]);
   const [activeView, setActiveView] = useState<AgentViewId>('chat');
   const [showingHome, setShowingHome] = useState(() => !activeConversationId);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [manualSidebarCollapsed, setManualSidebarCollapsed] = useState(false);
+
+  // Kettu 风格浏览历史栈（支持侧栏顶部 < > 后退/前进）
+  type NavEntry = { view: AgentViewId; showingHome: boolean; convId: string | null };
+  const [navStack, setNavStack] = useState<NavEntry[]>([
+    { view: 'chat', showingHome: !activeConversationId, convId: activeConversationId },
+  ]);
+  const [navIdx, setNavIdx] = useState(0);
+
+  const pushNav = useCallback(
+    (entry: NavEntry) => {
+      setNavStack((prev) => {
+        const cur = prev[navIdx];
+        if (
+          cur &&
+          cur.view === entry.view &&
+          cur.showingHome === entry.showingHome &&
+          cur.convId === entry.convId
+        ) {
+          return prev;
+        }
+        const trimmed = prev.slice(0, navIdx + 1);
+        const next = [...trimmed, entry].slice(-30);
+        setNavIdx(next.length - 1);
+        return next;
+      });
+    },
+    [navIdx],
+  );
+
+  const applyNavEntry = useCallback(
+    (entry: NavEntry) => {
+      setActiveView(entry.view);
+      setShowingHome(entry.showingHome);
+      if (entry.convId) setActiveConversationId(entry.convId);
+      setSettingsOpen(false);
+    },
+    [setActiveConversationId],
+  );
+
+  const canGoBack = navIdx > 0;
+  const canGoForward = navIdx < navStack.length - 1;
+
+  const handleGoBack = useCallback(() => {
+    if (navIdx <= 0) return;
+    const nextIdx = navIdx - 1;
+    setNavIdx(nextIdx);
+    applyNavEntry(navStack[nextIdx]);
+  }, [navIdx, navStack, applyNavEntry]);
+
+  const handleGoForward = useCallback(() => {
+    if (navIdx >= navStack.length - 1) return;
+    const nextIdx = navIdx + 1;
+    setNavIdx(nextIdx);
+    applyNavEntry(navStack[nextIdx]);
+  }, [navIdx, navStack, applyNavEntry]);
   const [isNarrowPanel, setIsNarrowPanel] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 1160,
   );
   const [isNarrowSidebar, setIsNarrowSidebar] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth < 1120,
+    () => typeof window !== 'undefined' && window.innerWidth < 1020,
   );
   const [sideDrawerOpen, setSideDrawerOpen] = useState(false);
   // 右侧面板默认收起，保持主对话区宽敞聚焦；生成新周报或点击「查看周报 / 右侧面板」时按需展开
@@ -82,6 +145,8 @@ export function AgentShell() {
     resolve: (confirmed: boolean) => void;
   } | null>(null);
   const [dockDraft, setDockDraft] = useState('');
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [scrollBottomSignal, setScrollBottomSignal] = useState(0);
   const [weekCommitCount, setWeekCommitCount] = useState<number | null>(null);
   const [activeProjectCount, setActiveProjectCount] = useState(0);
   const [authors, setAuthors] = useState<string[]>([]);
@@ -169,18 +234,44 @@ export function AgentShell() {
     };
   }, [enabledProjects, settings.authorName, week.start, week.end]);
 
-  // 全局快捷键：Ctrl+N 新对话
+  // 响应外部 MCP 查看周报请求
+  useEffect(() => {
+    if (!pendingOpenReportId) return;
+    setHistoryReportId(pendingOpenReportId);
+    setActiveView('history');
+    setSettingsOpen(false);
+    setPendingOpenReportId(null);
+  }, [pendingOpenReportId, setPendingOpenReportId]);
+
+  // 全局快捷键：Ctrl+K 命令面板、Ctrl+N 新对话、Ctrl+, 设置、Esc 关闭设置弹窗
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
+        setSettingsOpen(false);
+        setCommandOpen(false);
         setActiveView('chat');
         setShowingHome(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setCommandOpen(false);
+        setSettingsOpen((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape' && settingsOpen && !commandOpen) {
+        setSettingsOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [settingsOpen, commandOpen]);
 
   // 自动生成定时器：应用运行中到点后台生成周报，作为一条新对话出现在「今天」分组
   useEffect(() => {
@@ -412,17 +503,14 @@ export function AgentShell() {
     [updateReport],
   );
 
-  const handleOpenReportInHistory = useCallback((reportId: string) => {
-    setHistoryReportId(reportId);
-    setActiveView('history');
-  }, []);
-
-  const handleOpenReportInClassic = useCallback(
-    (reportId: string) => {
-      setUiMode('classic');
-      navigate(`/history?report=${encodeURIComponent(reportId)}`);
+  const handleOpenReportInHistory = useCallback(
+    (reportId?: string) => {
+      if (reportId) setHistoryReportId(reportId);
+      setActiveView('history');
+      setSettingsOpen(false);
+      pushNav({ view: 'history', showingHome: false, convId: activeConversationId });
     },
-    [setUiMode, navigate],
+    [pushNav, activeConversationId],
   );
 
   const handleOpenConversation = useCallback(
@@ -430,9 +518,28 @@ export function AgentShell() {
       setActiveConversationId(convId);
       setActiveView('chat');
       setShowingHome(false);
+      setSettingsOpen(false);
       setSideDrawerOpen(false);
+      pushNav({ view: 'chat', showingHome: false, convId });
     },
-    [setActiveConversationId],
+    [setActiveConversationId, pushNav],
+  );
+
+  const handleTogglePinConversation = useCallback(
+    (conv: AgentConversation) => {
+      const nextPinned = !conv.pinned;
+      updateConversation(conv.id, (c) => ({ ...c, pinned: nextPinned }));
+      toast.success(nextPinned ? '已置顶对话' : '已取消置顶');
+    },
+    [updateConversation],
+  );
+
+  const handleRenameConversation = useCallback(
+    (conv: AgentConversation, nextTitle: string) => {
+      updateConversation(conv.id, (c) => ({ ...c, title: nextTitle }));
+      toast.success('已重命名对话');
+    },
+    [updateConversation],
   );
 
   const pendingDeleteReportCount = useMemo(
@@ -460,6 +567,10 @@ export function AgentShell() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         pendingDingTalkConfirm.resolve(false);
+        setPendingDingTalkConfirm(null);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        pendingDingTalkConfirm.resolve(true);
         setPendingDingTalkConfirm(null);
       }
     };
@@ -544,10 +655,12 @@ export function AgentShell() {
     [reports],
   );
 
+  const effectiveSidebarCollapsed = isNarrowSidebar || manualSidebarCollapsed;
+
   return (
     <div
       data-agent-mode
-      className="relative flex min-h-0 flex-1 bg-[var(--ag-sunken)] pb-1.5 pr-1.5 text-[13px] text-[var(--ag-ink)]"
+      className="relative flex min-h-0 flex-1 bg-[var(--ag-sunken)] p-1.5 pl-0 text-[13px] text-[var(--ag-ink)]"
     >
       <AgentSidebar
         activeView={activeView}
@@ -556,30 +669,61 @@ export function AgentShell() {
         activeConversationId={activeConversation?.id ?? null}
         reportCount={weeklyReportCount}
         settings={settings}
-        collapsed={isNarrowSidebar}
+        collapsed={effectiveSidebarCollapsed}
         drawerOpen={sideDrawerOpen}
-        onToggleDrawer={() => setSideDrawerOpen((v) => !v)}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
+        onToggleCollapse={() => {
+          if (isNarrowSidebar) {
+            setSideDrawerOpen((v) => !v);
+          } else {
+            setManualSidebarCollapsed((v) => !v);
+          }
+        }}
         onCloseDrawer={() => setSideDrawerOpen(false)}
         onNewChat={() => {
           setActiveView('chat');
           setShowingHome(true);
           setSideDrawerOpen(false);
+          pushNav({ view: 'chat', showingHome: true, convId: activeConversationId });
         }}
         onSelectConversation={handleOpenConversation}
+        onRenameConversation={handleRenameConversation}
+        onTogglePinConversation={handleTogglePinConversation}
         onRequestDeleteConversation={handleRequestDeleteConversation}
-        onOpenView={(view) => {
-          setActiveView(view);
+        onOpenHistory={() => {
+          setActiveView('history');
+          setSideDrawerOpen(false);
+          pushNav({ view: 'history', showingHome: false, convId: activeConversationId });
+        }}
+        onOpenSettings={() => {
+          setSettingsOpen(true);
+          setSideDrawerOpen(false);
+        }}
+        onOpenCommandPalette={() => {
+          setCommandOpen(true);
           setSideDrawerOpen(false);
         }}
       />
 
-      <div className="relative flex min-w-0 flex-1 gap-1.5">
-        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair)] bg-[var(--ag-surface)]">
+      <div className="kettu-arrive-main relative flex min-w-0 flex-1 gap-1.5">
+        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-[var(--ag-hair)] bg-[var(--ag-surface)] shadow-[var(--ag-sheet-shadow)]">
           {/* 对话台 */}
           {activeView === 'chat' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex h-[48px] min-w-0 shrink-0 items-center gap-2.5 border-b border-[var(--ag-hair)] bg-[var(--ag-surface)]/90 pl-[18px] pr-3 backdrop-blur-sm">
-                <h1 title={chatHeaderTitle} className="m-0 min-w-0 truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--ag-ink)]">
+              <div
+                onMouseDown={handleWindowDrag}
+                className="flex h-[44px] min-w-0 shrink-0 items-center gap-2 bg-[var(--ag-surface)]/92 pl-4 pr-2.5 backdrop-blur-sm select-none"
+              >
+                {!showingHome && activeConversation?.status === 'working' && (
+                  <TurnDots size={12} title="进行中" />
+                )}
+                <h1
+                  title={chatHeaderTitle}
+                  className="m-0 min-w-0 truncate text-[13.5px] font-medium tracking-[-0.01em] text-[var(--ag-ink-strong)]"
+                >
                   {chatHeaderTitle}
                 </h1>
                 {!showingHome && activeConversation && (
@@ -587,71 +731,77 @@ export function AgentShell() {
                     data-agent-status-pill
                     title={chatStatusLabel}
                     className={cn(
-                      'inline-flex h-[22px] max-w-[210px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-[8px] pr-[10px] text-[11px] font-semibold max-[1039px]:max-w-[156px]',
+                      'inline-flex h-[20px] max-w-[200px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-[7px] pr-[8px] text-[11px] font-medium max-[1039px]:max-w-[148px]',
                       statusPillClass,
                     )}
                   >
-                    <span
-                      className={cn(
-                        'h-[6.5px] w-[6.5px] shrink-0 rounded-full',
-                        activeConversation.status === 'working' && 'bg-[var(--ag-canopy)] ag-breathe',
-                        activeConversation.status === 'waiting' && 'bg-[var(--ag-hold)]',
-                        activeConversation.status === 'error' && 'bg-[var(--ag-cutaway)]',
-                        activeConversation.status !== 'working' &&
+                    {activeConversation.status !== 'working' && (
+                      <span
+                        className={cn(
+                          'h-[6px] w-[6px] shrink-0 rounded-full',
+                          activeConversation.status === 'waiting' && 'bg-[var(--ag-hold)]',
+                          activeConversation.status === 'error' && 'bg-[var(--ag-cutaway)]',
                           activeConversation.status !== 'waiting' &&
-                          activeConversation.status !== 'error' &&
-                          'bg-[var(--ag-landed)]',
-                      )}
-                    />
+                            activeConversation.status !== 'error' &&
+                            'bg-[var(--ag-landed)]',
+                        )}
+                      />
+                    )}
                     <span className="truncate">{chatStatusLabel}</span>
                   </span>
                 )}
                 <span className="flex-1" />
-                {!showingHome && activeConversation && !panelOpen && activeReport && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPanelOpen(true);
-                      setRightPanelTab('report');
-                    }}
-                    className="inline-flex h-[28px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-2.5 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:border-[var(--ag-hair-strong)] hover:bg-[var(--ag-wash)]"
-                  >
-                    <FileTextIcon size={13} className="text-[var(--ag-accent-text)]" />
-                    <span>查看周报</span>
-                  </button>
-                )}
-                {activeConversation && (
-                  <button
-                    type="button"
-                    data-toggle-home-btn
-                    title="切换空白首页与对话"
-                    onClick={() => setShowingHome((v) => !v)}
-                    className="inline-flex h-[28px] shrink-0 items-center whitespace-nowrap rounded-[7px] px-2.5 text-xs text-[var(--ag-ink2)] transition-colors hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]"
-                  >
-                    {showingHome ? '回到对话' : '空白首页'}
-                  </button>
-                )}
-                {!showingHome && activeConversation && (
-                  <button
-                    type="button"
-                    data-toggle-panel-btn
-                    aria-label="右侧面板"
-                    title={panelOpen ? '收起右侧面板' : '展开右侧面板'}
-                    aria-expanded={panelOpen}
-                    onClick={() => setPanelOpen((v) => !v)}
-                    className={cn(
-                      'relative grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] transition-colors',
-                      panelOpen
-                        ? 'bg-[var(--ag-wash)] text-[var(--ag-ink)]'
-                        : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]',
-                    )}
-                  >
-                    <PanelRightIcon size={15} />
-                    {!panelOpen && activeReport && (
-                      <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--ag-canopy)]" />
-                    )}
-                  </button>
-                )}
+                <GlideHighlight className="gap-0.5">
+                  {!showingHome && activeConversation && !panelOpen && activeReport && (
+                    <button
+                      type="button"
+                      data-glide-item
+                      onClick={() => {
+                        setPanelOpen(true);
+                        setRightPanelTab('report');
+                      }}
+                      className="relative z-10 inline-flex h-[27px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:text-[var(--ag-ink-strong)]"
+                    >
+                      <FileTextIcon size={13} className="text-[var(--ag-canopy)]" />
+                      <span>查看周报</span>
+                    </button>
+                  )}
+                  {activeConversation && (
+                    <button
+                      type="button"
+                      data-glide-item
+                      data-toggle-home-btn
+                      title="切换空白首页与对话"
+                      onClick={() => setShowingHome((v) => !v)}
+                      className="relative z-10 inline-flex h-[27px] shrink-0 items-center whitespace-nowrap rounded-[7px] px-2 text-xs text-[var(--ag-ink2)] transition-colors hover:text-[var(--ag-ink-strong)]"
+                    >
+                      {showingHome ? '回到对话' : '空白首页'}
+                    </button>
+                  )}
+                  {!showingHome && activeConversation && (
+                    <button
+                      type="button"
+                      data-glide-item
+                      data-toggle-panel-btn
+                      aria-label="右侧面板"
+                      title={panelOpen ? '收起右侧面板' : '展开右侧面板'}
+                      aria-expanded={panelOpen}
+                      onClick={() => setPanelOpen((v) => !v)}
+                      className={cn(
+                        'relative z-10 grid h-[27px] w-[27px] shrink-0 place-items-center rounded-[7px] transition-colors',
+                        panelOpen
+                          ? 'bg-[var(--ag-selected)] text-[var(--ag-ink-strong)]'
+                          : 'text-[var(--ag-ink2)] hover:text-[var(--ag-ink-strong)]',
+                      )}
+                    >
+                      <PanelRightIcon size={14} />
+                      {!panelOpen && activeReport && (
+                        <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--ag-canopy)]" />
+                      )}
+                    </button>
+                  )}
+                </GlideHighlight>
+                <WindowControls />
               </div>
 
               {showingHome || !activeConversation ? (
@@ -696,22 +846,37 @@ export function AgentShell() {
                       setPanelOpen(true);
                       setRightPanelTab('report');
                     }}
-                    onOpenReportInClassic={handleOpenReportInClassic}
+                    onShowScrollBottomChange={setShowScrollBottom}
+                    scrollBottomSignal={scrollBottomSignal}
                   />
 
                   <AgentPromptDock
                     settings={settings}
-                    thinkingLevel={activeConversation.contextConfig.thinkingLevel}
+                    enabledProjects={enabledProjects}
+                    authors={authors}
+                    contextConfig={activeConversation.contextConfig ?? homeContext}
+                    thinkingLevel={activeConversation.contextConfig?.thinkingLevel ?? 'off'}
                     running={activeConversation.status === 'working'}
                     tokenEstimate={tokenEstimate}
                     activePlan={activeDockPlan}
+                    tabGhostSuggestion={
+                      activeReport ? '帮我精简周报内容，或填到钉钉' : '生成本周周报'
+                    }
+                    showScrollBottom={showScrollBottom}
+                    onScrollToBottom={() => setScrollBottomSignal((n) => n + 1)}
                     draftText={dockDraft}
                     onDraftChange={setDockDraft}
+                    onUpdateContext={(patch) =>
+                      updateConversation(activeConversation.id, (c) => ({
+                        ...c,
+                        contextConfig: { ...(c.contextConfig ?? homeContext), ...patch },
+                      }))
+                    }
                     onChangeProvider={(providerId) => updateSettings({ activeProviderId: providerId })}
                     onChangeThinking={(level: ThinkingLevel) =>
                       updateConversation(activeConversation.id, (c) => ({
                         ...c,
-                        contextConfig: { ...c.contextConfig, thinkingLevel: level },
+                        contextConfig: { ...(c.contextConfig ?? homeContext), thinkingLevel: level },
                       }))
                     }
                     onSend={handleSendInChat}
@@ -722,19 +887,12 @@ export function AgentShell() {
             </div>
           )}
 
-          {/* 历史周报 */}
+          {/* 历史周报：直接由 AgentHistoryView 承载唯一顶栏与窗口控制，消除双层重复标题 */}
           {activeView === 'history' && (
             <AgentHistoryView
               initialReportId={historyReportId}
               onOpenConversation={handleOpenConversation}
             />
-          )}
-
-          {/* Agent 设置（复用真实 SettingsPage，多出自动生成、外观与模式 2 个标签页） */}
-          {activeView === 'settings' && (
-            <div data-agent-settings-view className="flex min-h-0 flex-1 flex-col">
-              <SettingsPage embeddedMode="agent" />
-            </div>
           )}
         </section>
 
@@ -757,123 +915,191 @@ export function AgentShell() {
         />
       </div>
 
-      {/* 自动填写钉钉周报前安全确认弹窗 */}
-      {pendingDingTalkConfirm && (
-        <div
-          data-dingtalk-confirm-modal
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              pendingDingTalkConfirm.resolve(false);
-              setPendingDingTalkConfirm(null);
-            }
-          }}
-          className="fixed inset-0 z-50 grid place-items-center bg-[rgba(15,17,22,.38)]"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="agent-dingtalk-confirm-title"
-            className="ag-pop w-[min(420px,calc(100vw-32px))] rounded-[10px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-[18px] pb-3.5 pt-[18px] shadow-[var(--ag-shadow)]"
-          >
-            <b id="agent-dingtalk-confirm-title" className="text-sm font-semibold text-[var(--ag-ink)]">
-              自动填写钉钉周报
-            </b>
-            <p className="mb-2 mt-1.5 text-[13px] leading-relaxed text-[var(--ag-ink)]">
-              即将操作钉钉窗口，期间请不要动键鼠，不会提交。
-            </p>
-            <p className="mb-4 text-xs text-[var(--ag-ink3)]">
-              周报周期：{pendingDingTalkConfirm.rangeLabel}
-              {pendingDingTalkConfirm.itemCount ? `（共 ${pendingDingTalkConfirm.itemCount} 条）` : ''}
-              {visionProvider ? ` · 兜底模型：${visionProvider.name} (${visionProvider.model})` : ''}
-              ；默认由本地 UIA + 离线 OCR 极速填表，过程中随时可点击底部停止按钮中断。
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                data-dingtalk-confirm-cancel
-                onClick={() => {
-                  pendingDingTalkConfirm.resolve(false);
-                  setPendingDingTalkConfirm(null);
-                }}
-                className="inline-flex h-7 items-center rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 text-xs font-semibold text-[var(--ag-ink)] hover:bg-[var(--ag-card)]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                data-dingtalk-confirm-ok
-                onClick={() => {
-                  pendingDingTalkConfirm.resolve(true);
-                  setPendingDingTalkConfirm(null);
-                }}
-                className="inline-flex h-7 items-center rounded-[7px] bg-[var(--ag-action)] px-3 text-xs font-semibold text-white hover:bg-[var(--ag-action-hover)]"
-              >
-                开始填写
-              </button>
-            </div>
+      {/* Kettu 风格居中大弹窗设置（不中断当前对话上下文） */}
+      <AnimatePresence>
+        {settingsOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
+            <motion.div
+              data-settings-scrim
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => setSettingsOpen(false)}
+              className="fixed inset-0 bg-[var(--ag-scrim)] backdrop-blur-[2px]"
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="设置"
+              data-settings-modal
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.985 }}
+              transition={springs.card}
+              className="relative z-10 flex h-[min(calc(100vh-72px),760px)] w-[min(1040px,calc(100vw-48px))] overflow-hidden rounded-[16px] border border-[var(--ag-hair-strong)] bg-[var(--sp-surface)] shadow-[var(--ag-modal-shadow)]"
+            >
+              <div className="min-h-0 min-w-0 flex-1">
+                <SettingsPage onClose={() => setSettingsOpen(false)} />
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
+
+      {/* Ctrl+K 全局命令面板 */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        conversations={conversations}
+        reports={reports}
+        onNewChat={() => {
+          setActiveView('chat');
+          setShowingHome(true);
+        }}
+        onOpenHistory={handleOpenReportInHistory}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onSelectConversation={handleOpenConversation}
+      />
+
+      {/* 自动填写钉钉周报前安全确认弹窗（Kettu 审批卡片风 + Esc / Enter 快捷键提示） */}
+      <AnimatePresence>
+        {pendingDingTalkConfirm && (
+          <div
+            data-dingtalk-confirm-modal
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                pendingDingTalkConfirm.resolve(false);
+                setPendingDingTalkConfirm(null);
+              }
+            }}
+            className="fixed inset-0 z-[60] grid place-items-center bg-[var(--ag-scrim)] backdrop-blur-[2px]"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="agent-dingtalk-confirm-title"
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={springs.card}
+              className="w-[min(430px,calc(100vw-32px))] rounded-[14px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-5 pb-4 pt-5 shadow-[var(--ag-modal-shadow)]"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-[var(--ag-canopy)]" />
+                <b id="agent-dingtalk-confirm-title" className="text-[14px] font-semibold text-[var(--ag-ink-strong)]">
+                  自动填写钉钉周报
+                </b>
+              </div>
+              <p className="mb-2 mt-2 text-[13px] leading-relaxed text-[var(--ag-ink)]">
+                即将操作钉钉窗口，期间请不要动键鼠，不会提交。
+              </p>
+              <p className="mb-4 text-xs leading-relaxed text-[var(--ag-ink3)]">
+                周报周期：{pendingDingTalkConfirm.rangeLabel}
+                {pendingDingTalkConfirm.itemCount ? `（共 ${pendingDingTalkConfirm.itemCount} 条）` : ''}
+                {visionProvider ? ` · 兜底模型：${visionProvider.name} (${visionProvider.model})` : ''}
+                ；默认由本地 UIA + 离线 OCR 极速填表，过程中随时可点击底部停止按钮中断。
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  data-dingtalk-confirm-cancel
+                  onClick={() => {
+                    pendingDingTalkConfirm.resolve(false);
+                    setPendingDingTalkConfirm(null);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]"
+                >
+                  <span>取消</span>
+                  <kbd className="rounded bg-[var(--ag-card)] px-1 py-0.5 font-mono text-[10px] text-[var(--ag-ink3)]">
+                    Esc
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  data-dingtalk-confirm-ok
+                  onClick={() => {
+                    pendingDingTalkConfirm.resolve(true);
+                    setPendingDingTalkConfirm(null);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[var(--ag-action)] px-3 text-xs font-medium text-[var(--ag-action-ink)] transition-colors hover:bg-[var(--ag-action-hover)]"
+                >
+                  <span>开始填写</span>
+                  <kbd className="rounded bg-white/15 px-1 py-0.5 font-mono text-[10px]">
+                    ↵
+                  </kbd>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* 删除对话确认弹窗 */}
-      {pendingDeleteConv && (
-        <div
-          data-conv-delete-modal
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setPendingDeleteConv(null);
-              setDeleteWithReports(false);
-            }
-          }}
-          className="fixed inset-0 z-50 grid place-items-center bg-[rgba(15,17,22,.38)]"
-        >
+      <AnimatePresence>
+        {pendingDeleteConv && (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="agent-conv-del-title"
-            className="ag-pop w-[min(400px,calc(100vw-32px))] rounded-[10px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-[18px] pb-3.5 pt-[18px] shadow-[var(--ag-shadow)]"
+            data-conv-delete-modal
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setPendingDeleteConv(null);
+                setDeleteWithReports(false);
+              }
+            }}
+            className="fixed inset-0 z-[60] grid place-items-center bg-[var(--ag-scrim)] backdrop-blur-[2px]"
           >
-            <b id="agent-conv-del-title" className="text-sm font-semibold text-[var(--ag-ink)]">
-              删除这个对话？
-            </b>
-            <p className="mb-3.5 mt-1.5 text-[13px] text-[var(--ag-ink2)]">
-              对话记录会被删除，无法恢复。
-            </p>
-            {pendingDeleteReportCount > 0 && (
-              <Checkbox
-                themeVariant="agent"
-                tone="danger"
-                data-conv-del-reports-checkbox
-                checked={deleteWithReports}
-                onCheckedChange={(next) => setDeleteWithReports(next === true)}
-                label={`同时删除这个对话生成的周报（${pendingDeleteReportCount} 份）`}
-                className="mb-4 text-[12.5px]"
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                data-conv-del-cancel
-                onClick={() => {
-                  setPendingDeleteConv(null);
-                  setDeleteWithReports(false);
-                }}
-                className="inline-flex h-7 items-center rounded-[7px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 text-xs font-semibold text-[var(--ag-ink)] hover:bg-[var(--ag-card)]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                data-conv-del-confirm
-                onClick={handleConfirmDeleteConversation}
-                className="inline-flex h-7 items-center rounded-[7px] bg-[var(--ag-cutaway)] px-3 text-xs font-semibold text-white hover:opacity-90"
-              >
-                删除
-              </button>
-            </div>
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="agent-conv-del-title"
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={springs.card}
+              className="w-[min(400px,calc(100vw-32px))] rounded-[14px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-5 pb-4 pt-5 shadow-[var(--ag-modal-shadow)]"
+            >
+              <b id="agent-conv-del-title" className="text-[14px] font-semibold text-[var(--ag-ink-strong)]">
+                删除这个对话？
+              </b>
+              <p className="mb-3.5 mt-1.5 text-[13px] text-[var(--ag-ink2)]">
+                对话记录会被删除，无法恢复。
+              </p>
+              {pendingDeleteReportCount > 0 && (
+                <Checkbox
+                  themeVariant="agent"
+                  tone="danger"
+                  data-conv-del-reports-checkbox
+                  checked={deleteWithReports}
+                  onCheckedChange={(next) => setDeleteWithReports(next === true)}
+                  label={`同时删除这个对话生成的周报（${pendingDeleteReportCount} 份）`}
+                  className="mb-4 text-[12.5px]"
+                />
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  data-conv-del-cancel
+                  onClick={() => {
+                    setPendingDeleteConv(null);
+                    setDeleteWithReports(false);
+                  }}
+                  className="inline-flex h-8 items-center rounded-[8px] border border-[var(--ag-hair-strong)] bg-[var(--ag-surface)] px-3 text-xs font-medium text-[var(--ag-ink)] transition-colors hover:bg-[var(--ag-wash)]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  data-conv-del-confirm
+                  onClick={handleConfirmDeleteConversation}
+                  className="inline-flex h-8 items-center rounded-[8px] bg-[var(--ag-cutaway)] px-3 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  删除
+                </button>
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

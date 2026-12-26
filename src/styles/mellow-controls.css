@@ -3,7 +3,7 @@
 :root {
   --inputs-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Select 令牌（经典模式 & 设置页） */
+  /* Select 令牌（统一 Kettu 中性灰阶） */
   --sel-surface: var(--sp-surface);
   --sel-readonly: var(--sp-sunken);
   --sel-menu: var(--sp-surface);
@@ -12,15 +12,15 @@
   --sel-subtle: var(--sp-ink-3);
   --sel-faint: var(--sp-ink-3);
   --sel-icon: var(--sp-ink-3);
-  --sel-glow: var(--sp-primary-soft);
+  --sel-glow: var(--sp-sunken);
   --sel-line: var(--sp-line);
   --sel-focus: var(--sp-primary);
   --sel-danger: var(--sp-bad);
   --sel-danger-edge: var(--sp-bad);
-  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.05);
-  --sel-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(40 30 120 / 0.08);
+  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.04);
+  --sel-shadow-hover: 0 0 0 1px rgb(0 0 0 / 0.22), 0 1px 2px rgb(0 0 0 / 0.06);
   --sel-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
-  --sel-shadow-menu: 0 0 0 1px var(--sp-line-2), 0 10px 28px rgb(30 20 100 / 0.14);
+  --sel-shadow-menu: 0 0 0 0.5px var(--sp-line-2), 0 12px 32px -8px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.05);
 
   /* TimePicker 令牌 */
   --tpkc-surface: var(--sp-surface);
@@ -31,13 +31,13 @@
   --tpkc-subtle: var(--sp-ink-3);
   --tpkc-faint: var(--sp-ink-3);
   --tpkc-icon: var(--sp-ink-3);
-  --tpkc-glow: var(--sp-primary-soft);
+  --tpkc-glow: var(--sp-sunken);
   --tpkc-focus: var(--sp-primary);
   --tpkc-danger: var(--sp-bad);
-  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.05);
-  --tpkc-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(40 30 120 / 0.08);
+  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.04);
+  --tpkc-shadow-hover: 0 0 0 1px rgb(0 0 0 / 0.22), 0 1px 2px rgb(0 0 0 / 0.06);
   --tpkc-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
-  --tpkc-shadow-menu: 0 0 0 1px var(--sp-line-2), 0 10px 28px rgb(30 20 100 / 0.14);
+  --tpkc-shadow-menu: 0 0 0 0.5px var(--sp-line-2), 0 12px 32px -8px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.05);
 
   /* Checkbox 令牌 */
   --chk-surface: var(--sp-surface);
@@ -64,54 +64,54 @@
   --rg-focus: var(--sp-primary);
   --rg-danger: var(--sp-bad);
 
-  /* SegmentedControl 令牌 */
+  /* SegmentedControl 令牌（Kettu 凹槽轨道 + 浮起白卡） */
   --seg-track: var(--sp-sunken);
   --seg-card: var(--sp-surface);
-  --seg-card-shadow: 0 0 0 0.5px var(--sp-line-2), 0 1px 2px rgb(40 30 120 / 0.12);
+  --seg-card-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.08);
   --seg-fill: var(--sp-primary-soft);
-  --seg-wash: rgb(91 78 245 / 0.07);
-  --seg-line: var(--sp-line-2);
-  --seg-ink: var(--sp-primary-ink);
+  --seg-wash: rgb(0 0 0 / 0.04);
+  --seg-line: var(--sp-line);
+  --seg-ink: var(--sp-ink);
   --seg-text: var(--sp-ink-2);
   --seg-hover-text: var(--sp-ink);
   --seg-icon: var(--sp-ink-3);
   --seg-focus: var(--sp-primary);
-  --seg-accent: var(--sp-primary-ink);
+  --seg-accent: var(--sp-ink);
   --seg-accent-soft: var(--sp-primary-soft);
 }
 
 .dark {
-  --sel-menu: #212530;
-  --sel-glow: rgb(116 104 255 / 0.18);
-  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.32);
-  --sel-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(0 0 0 / 0.4);
+  --sel-menu: #1d1d21;
+  --sel-glow: rgb(255 255 255 / 0.06);
+  --sel-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.35);
+  --sel-shadow-hover: 0 0 0 1px rgb(255 255 255 / 0.24), 0 1px 3px rgb(0 0 0 / 0.42);
   --sel-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
-  --sel-shadow-menu: 0 0 0 1px #3d4356, 0 14px 36px rgb(0 0 0 / 0.62);
+  --sel-shadow-menu: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 16px 36px -8px rgb(0 0 0 / 0.65);
 
-  --tpkc-menu: #212530;
-  --tpkc-glow: rgb(116 104 255 / 0.18);
-  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.32);
-  --tpkc-shadow-hover: 0 0 0 1px var(--sp-primary), 0 1px 3px rgb(0 0 0 / 0.4);
+  --tpkc-menu: #1d1d21;
+  --tpkc-glow: rgb(255 255 255 / 0.06);
+  --tpkc-shadow: 0 0 0 1px var(--sp-line-2), 0 1px 2px rgb(0 0 0 / 0.35);
+  --tpkc-shadow-hover: 0 0 0 1px rgb(255 255 255 / 0.24), 0 1px 3px rgb(0 0 0 / 0.42);
   --tpkc-shadow-open: 0 0 0 1px var(--sp-primary), var(--sp-ring);
-  --tpkc-shadow-menu: 0 0 0 1px #3d4356, 0 14px 36px rgb(0 0 0 / 0.62);
+  --tpkc-shadow-menu: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 16px 36px -8px rgb(0 0 0 / 0.65);
 
-  --chk-surface: #1d212b;
-  --chk-border: #464d61;
+  --chk-surface: #18181b;
+  --chk-border: rgb(255 255 255 / 0.2);
   --chk-checked: var(--sp-primary);
-  --chk-checked-ink: #ffffff;
+  --chk-checked-ink: var(--sp-on-primary);
   --chk-danger: var(--sp-bad);
-  --chk-danger-ink: #1a0b10;
+  --chk-danger-ink: #ffffff;
 
-  --rg-surface: #1d212b;
-  --rg-hover: #252a36;
-  --rg-card-on: #2a2566;
-  --rg-border: #383e50;
+  --rg-surface: #18181b;
+  --rg-hover: #212125;
+  --rg-card-on: rgb(255 255 255 / 0.08);
+  --rg-border: rgb(255 255 255 / 0.14);
 
-  --seg-track: #1b1e27;
-  --seg-card: #2c3140;
-  --seg-card-shadow: 0 0 0 0.5px #454c61, 0 1px 3px rgb(0 0 0 / 0.38);
-  --seg-wash: rgb(255 255 255 / 0.06);
-  --seg-ink: #eef0f6;
+  --seg-track: #141416;
+  --seg-card: #27272c;
+  --seg-card-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.45);
+  --seg-wash: rgb(255 255 255 / 0.05);
+  --seg-ink: #f2f2f5;
 }
 
 /* Agent 模式令牌覆盖（含 Portal 浮层的 data-mellow-theme="agent"） */
@@ -120,19 +120,19 @@
   --sel-readonly: var(--ag-sunken);
   --sel-menu: var(--ag-surface);
   --sel-ink: var(--ag-ink);
-  --sel-title: var(--ag-ink);
+  --sel-title: var(--ag-ink-strong);
   --sel-subtle: var(--ag-ink3);
   --sel-faint: var(--ag-ink3);
   --sel-icon: var(--ag-ink2);
   --sel-glow: var(--ag-wash);
   --sel-line: var(--ag-hair);
-  --sel-focus: var(--ag-canopy);
+  --sel-focus: var(--ag-ink-strong);
   --sel-danger: var(--ag-cutaway);
   --sel-danger-edge: var(--ag-cutaway);
-  --sel-shadow: 0 0 0 1px var(--ag-hair-strong), 0 1px 2px rgb(21 23 28 / 0.05);
-  --sel-shadow-hover: 0 0 0 1px var(--ag-canopy), 0 1px 3px rgb(21 23 28 / 0.08);
-  --sel-shadow-open: 0 0 0 1px var(--ag-canopy), 0 0 0 3px var(--ag-canopy-soft);
-  --sel-shadow-menu: 0 0 0 1px var(--ag-hair-strong), var(--ag-shadow);
+  --sel-shadow: 0 0 0 1px var(--ag-hair-strong), 0 1px 2px rgb(0 0 0 / 0.04);
+  --sel-shadow-hover: 0 0 0 1px var(--ag-ink3), 0 1px 2px rgb(0 0 0 / 0.06);
+  --sel-shadow-open: 0 0 0 1px var(--ag-ink-strong), 0 0 0 3px var(--ag-wash);
+  --sel-shadow-menu: 0 0 0 0.5px var(--ag-hair-strong), var(--ag-shadow);
 
   --tpkc-surface: var(--ag-surface);
   --tpkc-readonly: var(--ag-sunken);

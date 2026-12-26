@@ -12,7 +12,7 @@ import {
   SendIcon,
   TrashIcon,
 } from '@animateicons/react/lucide';
-import { toast } from '@yusufceng1z/ding-react';
+import { toast } from '@/components/ui/toaster';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import dayjs from 'dayjs';
@@ -33,6 +33,7 @@ import { PeriodSummaryDialog } from '@/components/PeriodSummaryDialog';
 import { PeriodReportView } from '@/components/period-report';
 import { SegmentedControl } from '@/components/ui/mellow';
 import { WeeklyActivityHeatmap } from '@/components/ui/weekly-activity-heatmap';
+import { WindowControls, handleWindowDrag } from '@/components/ui/window-controls';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store';
 import { useMcpRuntimeStore } from '@/store/mcp-runtime';
@@ -271,18 +272,20 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
 
   return (
     <div data-agent-history-view className="flex min-h-0 flex-1 flex-col">
-      {/* 顶栏 */}
-      <div className="flex h-[46px] shrink-0 items-center gap-2 border-b border-[var(--ag-hair)] pl-[18px] pr-2.5">
-        <h1 className="m-0 text-[13px] font-semibold text-[var(--ag-ink)]">
+      {/* 唯一一体化顶栏：窗口拖拽 + 标题数量 + 总结/导出按钮 + 右上角窗口控制 */}
+      <div
+        onMouseDown={handleWindowDrag}
+        className="flex h-[44px] shrink-0 items-center gap-2 border-b border-[var(--ag-hair)] pl-4 pr-2.5 select-none"
+      >
+        <h1 className="m-0 text-[13.5px] font-semibold text-[var(--ag-ink-strong)]">
           {KIND_HEADER_TITLE[kindFilter]}
         </h1>
         <span
           data-agent-hist-total
-          className="inline-flex h-5 items-center rounded-[6px] border border-[var(--ag-hair)] bg-[var(--ag-card)] px-1.5 text-[11px] font-semibold text-[var(--ag-ink2)]"
+          className="inline-flex h-5 items-center rounded-[6px] bg-[var(--ag-card)] px-1.5 text-[11px] font-medium tabular-nums text-[var(--ag-ink2)]"
         >
           {kindTotal}
         </span>
-        <span className="text-xs text-[var(--ag-ink3)]">本地保存，可导出 JSON</span>
         <span className="flex-1" />
         <button
           type="button"
@@ -291,7 +294,7 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
           className={btnSm}
         >
           <CalendarDaysIcon size={13} />
-          生成月度总结
+          月度总结
         </button>
         <button
           type="button"
@@ -300,12 +303,13 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
           className={btnSm}
         >
           <CalendarRangeIcon size={13} />
-          生成年度总结
+          年度总结
         </button>
         <button type="button" data-hist-export-all onClick={() => void handleExportAll()} className={btnSm}>
           <DownloadIcon size={13} />
           导出全部
         </button>
+        <WindowControls />
       </div>
 
       {/* 按周查看的总览（共用 WeeklyActivityHeatmap，Agent 主题，仅统计周报） */}
@@ -385,7 +389,7 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
                     className={cn(
                       'relative mt-0.5 block w-full rounded-[8px] px-3 py-2.5 text-left transition-colors first:mt-0',
                       isSel
-                        ? 'bg-[var(--ag-card-on)] before:absolute before:bottom-2.5 before:left-0 before:top-2.5 before:w-[3px] before:rounded-r before:bg-[var(--ag-canopy)]'
+                        ? 'bg-[var(--ag-selected)]'
                         : 'hover:bg-[var(--ag-wash)]',
                     )}
                   >
@@ -454,134 +458,166 @@ export function AgentHistoryView({ initialReportId, onOpenConversation }: AgentH
         >
           {selected ? (
             <>
-              <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-[var(--ag-hair)] px-5 pb-3.5 pt-4">
-                <div className="min-w-[160px] flex-1">
-                  <h2 className="m-0 text-[15px] font-semibold text-[var(--ag-ink)]">
+              <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--ag-hair)] px-6 py-3.5">
+                {/* 第 1 行：标题 + 状态 + 操作按钮（互不挤压元信息） */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em] text-[var(--ag-ink-strong)]">
                     {isWeeklyReport(selected) ? `${formatRangeTitle(selected)} 周报` : formatRangeTitle(selected)}
                   </h2>
-                  <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-[var(--ag-ink3)]">
-                    <span>生成于 {dayjs(selected.createdAt).format('MM-DD HH:mm')}</span>
-                    {selected.sourceReportIds && selected.sourceReportIds.length > 0 && (
-                      <span>汇总 {selected.sourceReportIds.length} 周周报</span>
-                    )}
-                    {selected.totalCommits !== undefined && <span>{selected.totalCommits} 提交</span>}
-                    {selected.projects && selected.projects.length > 0 && (
-                      <span>{selected.projects.join('、')}</span>
-                    )}
-                    {selected.branches && selected.branches.length > 0 && (
-                      <span>分支 {selected.branches.join(', ')}</span>
-                    )}
-                    {selected.templateName && <span>模板 {selected.templateName}</span>}
-                    {selected.source?.kind === 'mcp' && (
-                      <span>来源 {selected.source.client}（MCP）</span>
-                    )}
-                  </div>
-                </div>
-                <div
-                  data-hist-actions
-                  className="hist-actions-agent ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1.5"
-                >
-                  {linkedConversationId && (
-                    <button
-                      type="button"
-                      data-hist-act="open-chat"
-                      title="打开对应对话"
-                      aria-label="打开对话"
-                      onClick={() => onOpenConversation(linkedConversationId)}
-                      className={cn(btnSm, 'hist-act-btn')}
-                    >
-                      <ExternalLinkIcon size={13} />
-                      <span className="hist-btn-label">打开对话</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    data-hist-act="copy"
-                    title="复制周报正文"
-                    aria-label="复制"
-                    onClick={() => void handleCopy(selected)}
-                    className={cn(btnSm, 'hist-act-btn', copiedId === selected.id && 'text-[var(--ag-ok-text)]')}
-                  >
-                    {copiedId === selected.id ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-                    <span className="hist-btn-label">{copiedId === selected.id ? '已复制' : '复制'}</span>
-                  </button>
                   {isWeeklyReport(selected) && (
-                    <button
-                      type="button"
-                      data-hist-act="copy-agent"
-                      title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
-                      aria-label="复制给智能体"
-                      onClick={() => void handleCopyForAgent(selected)}
-                      className={cn(btnSm, 'hist-act-btn', copiedAgentId === selected.id && 'text-[var(--ag-ok-text)]')}
-                    >
-                      {copiedAgentId === selected.id ? <CheckIcon size={13} /> : <BotIcon size={13} />}
-                      <span className="hist-btn-label">{copiedAgentId === selected.id ? '已复制' : '复制给智能体'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    data-hist-act="notion"
-                    title="同步到 Notion"
-                    aria-label="同步 Notion"
-                    disabled={syncingId === selected.id}
-                    onClick={() => void handleSyncNotion(selected)}
-                    className={cn(btnSm, 'hist-act-btn')}
-                  >
-                    {syncingId === selected.id ? (
-                      <LoaderCircleIcon size={13} className="animate-spin" />
-                    ) : (
-                      <SendIcon size={13} />
-                    )}
-                    <span className="hist-btn-label">{syncingId === selected.id ? '同步中…' : '同步 Notion'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-hist-act="md"
-                    title="导出 Markdown"
-                    aria-label="导出 Markdown"
-                    onClick={() => void handleExportMarkdown(selected)}
-                    className={cn(btnSm, 'hist-act-btn')}
-                  >
-                    <DownloadIcon size={13} />
-                    <span className="hist-btn-label">导出 Markdown</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-hist-act="del"
-                    onClick={() => setPendingDelete(selected)}
-                    aria-label="删除这份周报"
-                    title="删除"
-                    className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] text-[var(--ag-cutaway-text)] hover:bg-[var(--ag-wash)]"
-                  >
-                    <TrashIcon size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {isWeeklyReport(selected) ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ag-hair)] px-5 py-2.5 text-xs text-[var(--ag-ink2)]">
                     <span
                       className={cn(
-                        'inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-semibold',
+                        'inline-flex h-5 items-center rounded-[6px] px-1.5 text-[11px] font-medium',
                         reportStatusBadge(selected).cls,
                       )}
                     >
                       {reportStatusBadge(selected).text}
                     </span>
-                    <span>Notion：{selected.notionSynced ? '已同步' : '未同步'}</span>
+                  )}
+                  <div
+                    data-hist-actions
+                    className="hist-actions-agent ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1.5"
+                  >
+                    {linkedConversationId && (
+                      <button
+                        type="button"
+                        data-hist-act="open-chat"
+                        title="打开对应对话"
+                        aria-label="打开对话"
+                        onClick={() => onOpenConversation(linkedConversationId)}
+                        className={cn(btnSm, 'hist-act-btn')}
+                      >
+                        <ExternalLinkIcon size={13} />
+                        <span className="hist-btn-label">打开对话</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-hist-act="copy"
+                      title="复制周报正文"
+                      aria-label="复制"
+                      onClick={() => void handleCopy(selected)}
+                      className={cn(btnSm, 'hist-act-btn', copiedId === selected.id && 'text-[var(--ag-ok-text)]')}
+                    >
+                      {copiedId === selected.id ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                      <span className="hist-btn-label">{copiedId === selected.id ? '已复制' : '复制'}</span>
+                    </button>
+                    {isWeeklyReport(selected) && (
+                      <button
+                        type="button"
+                        data-hist-act="copy-agent"
+                        title="复制给智能体（通过 MCP 读取并填入钉钉周报）"
+                        aria-label="复制给智能体"
+                        onClick={() => void handleCopyForAgent(selected)}
+                        className={cn(btnSm, 'hist-act-btn', copiedAgentId === selected.id && 'text-[var(--ag-ok-text)]')}
+                      >
+                        {copiedAgentId === selected.id ? <CheckIcon size={13} /> : <BotIcon size={13} />}
+                        <span className="hist-btn-label">{copiedAgentId === selected.id ? '已复制' : '给智能体'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-hist-act="notion"
+                      title={selected.notionSynced ? 'Notion 已同步，点击重新同步' : '同步到 Notion'}
+                      aria-label="同步 Notion"
+                      disabled={syncingId === selected.id}
+                      onClick={() => void handleSyncNotion(selected)}
+                      className={cn(btnSm, 'hist-act-btn', selected.notionSynced && 'text-[var(--ag-ok-text)]')}
+                    >
+                      {syncingId === selected.id ? (
+                        <LoaderCircleIcon size={13} className="animate-spin" />
+                      ) : (
+                        <SendIcon size={13} />
+                      )}
+                      <span className="hist-btn-label">
+                        {syncingId === selected.id ? '同步中…' : selected.notionSynced ? '已同步 Notion' : 'Notion'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-hist-act="md"
+                      title="导出 Markdown"
+                      aria-label="导出 Markdown"
+                      onClick={() => void handleExportMarkdown(selected)}
+                      className={cn(btnSm, 'hist-act-btn')}
+                    >
+                      <DownloadIcon size={13} />
+                      <span className="hist-btn-label">导出</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-hist-act="del"
+                      onClick={() => setPendingDelete(selected)}
+                      aria-label="删除这份周报"
+                      title="删除"
+                      className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] text-[var(--ag-cutaway-text)] hover:bg-[var(--ag-wash)]"
+                    >
+                      <TrashIcon size={14} />
+                    </button>
                   </div>
+                </div>
 
-                  <div className="flex-1 overflow-y-auto px-7 pb-7 pt-4">
-                    <div className="max-w-[760px]">
-                      <AgentReportContent
-                        content={selected.content}
-                        kind={selected.kind}
-                        citations={selected.citations}
-                      />
-                    </div>
+                {/* 第 2 行：全宽紧凑元信息条（多分支自动收拢为计数，悬停查看完整列表） */}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ag-ink3)]">
+                  <span>{dayjs(selected.createdAt).format('MM-DD HH:mm')}</span>
+                  {selected.sourceReportIds && selected.sourceReportIds.length > 0 && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span>汇总 {selected.sourceReportIds.length} 周</span>
+                    </>
+                  )}
+                  {selected.totalCommits !== undefined && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span>{selected.totalCommits} 提交</span>
+                    </>
+                  )}
+                  {selected.projects && selected.projects.length > 0 && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span title={selected.projects.join('、')} className="max-w-[260px] truncate">
+                        {selected.projects.join('、')}
+                      </span>
+                    </>
+                  )}
+                  {selected.branches && selected.branches.length > 0 && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span
+                        title={`分支：${selected.branches.join(', ')}`}
+                        className="cursor-default underline decoration-dotted underline-offset-2"
+                      >
+                        {selected.branches.length <= 2
+                          ? selected.branches.join(', ')
+                          : `${selected.branches.length} 个分支`}
+                      </span>
+                    </>
+                  )}
+                  {selected.templateName && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span>{selected.templateName}</span>
+                    </>
+                  )}
+                  {selected.source?.kind === 'mcp' && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span>MCP · {selected.source.client}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isWeeklyReport(selected) ? (
+                <div className="flex-1 overflow-y-auto px-6 pb-8 pt-4">
+                  <div className="max-w-[780px]">
+                    <AgentReportContent
+                      content={selected.content}
+                      kind={selected.kind}
+                      citations={selected.citations}
+                    />
                   </div>
-                </>
+                </div>
               ) : (
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <PeriodReportView

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { zhCN } from 'date-fns/locale';
-import { CalendarIcon, ChevronDownIcon } from '@animateicons/react/lucide';
+import { CalendarIcon, CheckIcon, ChevronDownIcon } from '@animateicons/react/lucide';
+import { KETTU_MENU_HEADER, kettuMenuItemClass } from '@/components/ui/kettu-menu';
 import type { DateRange } from 'react-day-picker';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -178,22 +179,22 @@ export function MellowDateRangePicker({
           aria-expanded={open}
           aria-haspopup="dialog"
           className={cn(
-            'inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs transition-colors',
+            'inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2 text-[12px] transition-colors',
             isAgent
               ? open
-                ? 'border-[var(--ag-canopy)] bg-[var(--ag-card-on)] font-medium text-[var(--ag-accent-text)]'
-                : 'border-[var(--ag-hair)] bg-[var(--ag-surface)] text-[var(--ag-ink2)] hover:border-[var(--ag-hair-strong)] hover:text-[var(--ag-ink)]'
-              : 'border-border bg-card text-foreground hover:bg-muted',
+                ? 'bg-[var(--ag-raised)] font-medium text-[var(--ag-ink-strong)] shadow-[var(--ag-raised-shadow)]'
+                : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink-strong)]'
+              : 'border border-border bg-card text-foreground hover:bg-muted',
             triggerClassName,
           )}
         >
-          <CalendarIcon size={13} className="shrink-0" />
+          <CalendarIcon size={13} className="shrink-0 opacity-75" />
           <span className="tabular-nums">
-            {start.slice(5)} 至 {end.slice(5)}
+            {start ? start.slice(5) : '--'} 至 {end ? end.slice(5) : '--'}
           </span>
           <ChevronDownIcon
             size={11}
-            className={cn('shrink-0 opacity-60 transition-transform', open && 'rotate-180')}
+            className={cn('shrink-0 opacity-55 transition-transform', open && 'rotate-180')}
           />
         </button>
       </PopoverTrigger>
@@ -213,18 +214,18 @@ export function MellowDateRangePicker({
         <div
           className={cn(
             'flex items-center justify-between gap-3 border-b px-3 py-2 text-xs',
-            isAgent ? 'border-[var(--ag-hair)] bg-[var(--ag-card)]' : 'border-border bg-muted/40',
+            isAgent ? 'border-[var(--ag-hair)] bg-[var(--ag-card)]/65' : 'border-border bg-muted/40',
           )}
         >
-          <span className="font-medium tabular-nums">
+          <span className="font-medium tabular-nums text-[var(--ag-ink-strong)]">
             {summaryStart} 至 {summaryEnd}
           </span>
           {dayCount > 0 && (
             <span
               className={cn(
-                'rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums',
+                'rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
                 isAgent
-                  ? 'bg-[var(--ag-canopy-soft)] text-[var(--ag-accent-text)]'
+                  ? 'bg-[var(--ag-selected)] text-[var(--ag-ink-strong)]'
                   : 'bg-accent text-accent-foreground',
               )}
             >
@@ -237,44 +238,31 @@ export function MellowDateRangePicker({
         <div className="flex">
           <div
             className={cn(
-              'no-scrollbar flex w-[88px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r p-2',
-              isAgent ? 'border-[var(--ag-hair)] bg-[var(--ag-card)]/50' : 'border-border bg-muted/20',
+              'no-scrollbar flex w-[112px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r p-1.5',
+              isAgent ? 'border-[var(--ag-hair)] bg-[var(--ag-card)]/40' : 'border-border bg-muted/20',
             )}
           >
-            <span
-              className={cn(
-                'mb-1 px-2 text-[10.5px] font-semibold',
-                isAgent ? 'text-[var(--ag-ink3)]' : 'text-muted-foreground',
-              )}
-            >
-              快捷周期
-            </span>
+            <div className={KETTU_MENU_HEADER}>
+              <span>快捷周期</span>
+            </div>
             {DEFAULT_PRESETS.map((preset) => {
-              const active = presetMatches.get(preset.id);
+              const active = Boolean(presetMatches.get(preset.id));
               return (
                 <button
                   key={preset.id}
                   type="button"
                   data-date-preset={preset.id}
                   onClick={() => handlePresetClick(preset)}
-                  className={cn(
-                    'w-full rounded-[6px] px-2 py-1.5 text-left text-xs transition-colors',
-                    isAgent
-                      ? active
-                        ? 'bg-[var(--ag-canopy-soft)] font-semibold text-[var(--ag-accent-text)]'
-                        : 'text-[var(--ag-ink2)] hover:bg-[var(--ag-wash)] hover:text-[var(--ag-ink)]'
-                      : active
-                        ? 'bg-accent font-semibold text-accent-foreground'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                  )}
+                  className={kettuMenuItemClass(active)}
                 >
-                  {preset.label}
+                  <span className="min-w-0 flex-1 truncate">{preset.label}</span>
+                  {active && <CheckIcon size={13} className="shrink-0 text-[var(--ag-ink-strong)]" />}
                 </button>
               );
             })}
           </div>
 
-          <div className="p-1.5">
+          <div className="p-2">
             <Calendar
               mode="range"
               weekStartsOn={1}
@@ -285,9 +273,9 @@ export function MellowDateRangePicker({
               numberOfMonths={1}
               showOutsideDays={false}
               className={cn(
-                'p-1.5 [--cell-size:1.85rem]',
+                'p-1 [--cell-size:1.85rem]',
                 isAgent &&
-                  'bg-transparent [&_[data-range-end=true]]:bg-[var(--ag-action)] [&_[data-range-end=true]]:text-white [&_[data-range-middle=true]]:bg-[var(--ag-canopy-soft)] [&_[data-range-middle=true]]:text-[var(--ag-ink)] [&_[data-range-start=true]]:bg-[var(--ag-action)] [&_[data-range-start=true]]:text-white [&_[data-selected-single=true]]:bg-[var(--ag-action)] [&_[data-selected-single=true]]:text-white',
+                  'bg-transparent [&_[data-range-end=true]]:bg-[var(--ag-action)] [&_[data-range-end=true]]:text-[var(--ag-action-ink)] [&_[data-range-middle=true]]:bg-[var(--ag-selected)] [&_[data-range-middle=true]]:text-[var(--ag-ink-strong)] [&_[data-range-start=true]]:bg-[var(--ag-action)] [&_[data-range-start=true]]:text-[var(--ag-action-ink)] [&_[data-selected-single=true]]:bg-[var(--ag-action)] [&_[data-selected-single=true]]:text-[var(--ag-action-ink)]',
               )}
             />
           </div>
